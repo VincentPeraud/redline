@@ -82,6 +82,13 @@ it("shows a group as an example with thumbnails, remarks on the artboard shown f
   expect(await tab.getByRole("menu").textContent()).toMatch(/Sur plusieurs pages.*Badge cmux \(3 artboards\)/);
   await tab.keyboard.press("Escape");
 
+  // Full screen keeps only the artboard on screen: no panel, no thumbnails.
+  await tab.getByRole("button", { name: "Plein écran" }).click();
+  await expect.poll(() => tab.getByTestId("review-others").isVisible()).toBe(false);
+  expect(await panel.isVisible()).toBe(false);
+  await tab.getByRole("button", { name: "Plein écran" }).click();
+  await expect.poll(() => tab.getByTestId("review-others").isVisible()).toBe(true);
+
   // A thumbnail opens large, "Revenir à l'exemple" goes back.
   await tab.getByRole("button", { name: /Settings · List/ }).click();
   await expect.poll(() => tab.getByTestId("review-others").textContent()).toContain("Affiché : Settings · List");

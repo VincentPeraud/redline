@@ -21,7 +21,7 @@ import { designSystemComponentsUrlPath, diffusionFileUrlPath, designSystemTokens
  *                     { type: "redline:zone", from, to, doc }  (the Alt + drag ended; the click that follows is swallowed)
  *                     { type: "redline:zone-cancel" }
  *                     { type: "redline:escape" }  (Escape pressed in selection mode: the iframe holds the keyboard focus, so the parent cannot hear it)
- *                     { type: "redline:key", key: "ArrowLeft" | "ArrowRight" }  (arrow pressed with no modifier outside a text field: the iframe holds the keyboard focus, so play mode cannot hear it)
+ *                     { type: "redline:key", key: "ArrowLeft" | "ArrowRight" | "1" | "2" | "3" | "4" }  (arrow or digit pressed with no modifier outside a text field: the iframe holds the keyboard focus, so play mode cannot hear it)
  *                     { type: "redline:pin-positions", positions: [{ id, xPct, yPct, matched, elementGone?, elementLost?, hidden?, missingState? }] }  (a matched pin sits on its element's top-right corner; when the element at the selector no longer has the thread's elementName, the element of that name is used instead; elementLost: none has it, the pin keeps its stored position; elementGone: the element inside the instance no longer exists, the pin sits on the instance; hidden: the pin's remembered state does not hold now; missingState: indexes of the state entries that cannot be replayed any more)
  *                     { type: "redline:link", selector }
  *                     { type: "redline:located", selector, top }  (top of the element asked by redline:locate, in page pixels)
@@ -798,7 +798,7 @@ export const BRIDGE_SOURCE = `(function () {
   }, true);
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && selecting) send({ type: "redline:escape" });
-    if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !inTextField(event.target)) send({ type: "redline:key", key: event.key });
+    if ((event.key === "ArrowLeft" || event.key === "ArrowRight" || (event.key >= "1" && event.key <= "4")) && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !inTextField(event.target)) send({ type: "redline:key", key: event.key });
     if (event.key !== "Alt") return;
     altHeld = true;
     drawHover();

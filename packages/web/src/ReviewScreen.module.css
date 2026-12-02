@@ -12,13 +12,13 @@
 /* The review identity: a red top bar, never mistaken for Present. */
 .top {
   display: grid;
-  /* The controls on the right keep their width: the title on the left gives way first (ellipsis). */
+  /* The controls on the right keep their width: the title on the left wraps, and the bar grows when it needs a third line. */
   grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: var(--space-4);
-  height: 56px;
+  min-height: 56px;
   flex-shrink: 0;
-  padding: 0 var(--space-5);
+  padding: var(--space-2) var(--space-5);
   background: var(--color-accent);
   color: var(--color-surface);
 }
@@ -71,10 +71,10 @@
 
 .title {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
   font-size: var(--font-size-md);
+  line-height: 1.3;
+  text-wrap: pretty;
   color: var(--review-bar-text);
 }
 
@@ -257,6 +257,18 @@ a.button:hover {
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+}
+
+/* "Plein écran": the stage takes the whole width, the question panel waits for the way back. */
+:global(:root[data-review-fullscreen]) .body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The group's other artboards and the canvas thumbnail wait too: only the artboard on screen stays. */
+:global(:root[data-review-fullscreen]) .body > .panel,
+:global(:root[data-review-fullscreen]) .stage > .others,
+:global(:root[data-review-fullscreen]) .stage > .viewsStrip {
+  display: none;
 }
 
 .stage {
@@ -647,7 +659,7 @@ a.button:hover {
 
 .itemText {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .itemBy {
@@ -700,7 +712,7 @@ a.button:hover {
 .recapItemOn {
   font-size: var(--font-size-xs);
   color: var(--play-text-muted);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .recapGeneral {
@@ -1012,7 +1024,7 @@ a.button:hover {
 
 .otherText {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .leaveOverlay {
@@ -1447,7 +1459,7 @@ a.button:hover {
 
 .sheetName {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .sheetKicker .chips {
@@ -2066,7 +2078,7 @@ a.button:hover {
 
 .piText {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .piActs {
@@ -2407,4 +2419,133 @@ a.button:hover {
 .canvasZoom button.canvasZoomValue {
   min-width: 44px;
   padding: 0 4px;
+}
+
+/* Choice step: the variants as tabs above the artboard (as in the "Variantes à onglets" mock-up), one on screen at a time. */
+.stageChoice {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+  overflow: hidden;
+}
+
+/* The tags hang under the tabs, over the top of the artboard as on any step: they never push it down, and wrapped tabs are never covered. */
+.variantHead {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.stageChoice .tag {
+  top: calc(100% + var(--space-2));
+}
+
+/* A variant that is gone stays on its tab (it says so on the stage) but reads as unavailable. */
+.variantGone {
+  opacity: 0.5;
+}
+
+.variantTabs {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: center;
+}
+
+.variantSeg {
+  flex-wrap: wrap;
+  justify-content: center;
+  background: var(--play-panel-bg);
+  border: 1px solid var(--play-border-strong);
+}
+
+.variantSeg .segButton {
+  min-width: 120px;
+  color: var(--play-text-muted);
+}
+
+.variantSeg .segButton:hover:not(.segButtonOn) {
+  background: var(--play-border-strong);
+}
+
+.variantSeg .segButtonOn {
+  background: var(--play-border-strong);
+  color: var(--play-text);
+}
+
+.variantKeys {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--play-text-muted);
+}
+
+.variantKeys kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--play-border-strong);
+  border-radius: 4px;
+  font: inherit;
+}
+
+/* The choice buttons of the panel: a round letter and the label; the variant kept is bordered in the accent colour with a filled letter. */
+.choiceList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.choiceOption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--play-border-strong);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--play-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms, border-color 120ms;
+}
+
+.choiceOption:hover:not(:disabled) {
+  background: var(--play-border-strong);
+}
+
+.choiceOption:disabled {
+  cursor: default;
+}
+
+.choiceOptionOn {
+  border-color: var(--color-accent);
+}
+
+.choiceLetter {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--play-border-strong);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  transition: background 120ms, color 120ms;
+}
+
+.choiceOptionOn .choiceLetter {
+  background: var(--color-accent);
+  color: var(--color-surface);
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { activeSteps, stepIsSeen, type ArtboardRef, type ChangeReview, type ChangeReviewPresence, type ChangeReviewStep } from "@redline/shared";
+import { activeSteps, openedMemberOf, stepIsChoice, stepIsSeen, type ArtboardRef, type ChangeReview, type ChangeReviewPresence, type ChangeReviewStep } from "@redline/shared";
 import { navigateTo } from "./router.js";
 import { isEditableTarget } from "./isEditableTarget.js";
 import { subscribeServerEvents } from "./serverEvents.js";
@@ -44,6 +44,8 @@ export function ReviewScreen({ reviewId, step }: { reviewId: string; step?: numb
   const viewRef = useRef<View>("recap");
   /** Left / right arrow: the step before or after (set on each render, read by the key listener). */
   const arrowRef = useRef<((direction: 1 | -1) => void) | undefined>();
+  /** Keys 1 to 4: the variant of the choice step on screen (set on each render, read by the key listener). */
+  const variantKeyRef = useRef<((position: number) => void) | undefined>();
   const changeRef = useRef<(method: "PUT" | "DELETE" | "POST", path: string, body?: unknown) => Promise<ChangeReview | undefined>>();
 
   const schedule = (key: string, entry: PendingChange, run: () => Promise<unknown>) => {
@@ -142,15 +144,20 @@ export function ReviewScreen({ reviewId, step }: { reviewId: string; step?: numb
   // Left / right arrows move between steps, also when the artboard iframe holds the focus (its bridge relays the key).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (/^[1-4]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.defaultPrevented && !isEditableTarget(event.target) && !(event.target as HTMLElement | null)?.closest?.('[role="menu"], [role="dialog"], [role="slider"]')) {
+        variantKeyRef.current?.(Number(event.key));
+        return;
+      }
       if ((event.key !== "ArrowLeft" && event.key !== "ArrowRight") || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.defaultPrevented || isEditableTarget(event.target)) return;
       if ((event.target as HTMLElement | null)?.closest?.('[role="menu"], [role="dialog"], [role="slider"]')) return;
       arrowRef.current?.(event.key === "ArrowLeft" ? -1 : 1);
     };
     const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; key?: string } | null;
-      if (data?.type !== "redline:key" || (data.key !== "ArrowLeft" && data.key !== "ArrowRight")) return;
+      if (data?.type !== "redline:key") return;
       if (!Array.from(document.querySelectorAll("iframe")).some((frame) => frame.contentWindow === event.source)) return;
-      arrowRef.current?.(data.key === "ArrowLeft" ? -1 : 1);
+      if (/^[1-4]$/.test(data.key ?? "")) variantKeyRef.current?.(Number(data.key));
+      else if (data.key === "ArrowLeft" || data.key === "ArrowRight") arrowRef.current?.(data.key === "ArrowLeft" ? -1 : 1);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("message", onMessage);
@@ -183,7 +190,9 @@ export function ReviewScreen({ reviewId, step }: { reviewId: string; step?: numb
   if (activeSteps(review!.steps).length === 0 && !hasRemarks && (review!.state === "open" || review!.state === "filed")) return <StateScreen status="empty" review={review} onRetry={() => void reload()} />;
   const view: View = step === undefined ? (review!.state !== "open" ? "recap" : nextUnanswered(review!, -1)) : step === "recap" || step > review!.steps.length ? "recap" : step - 1;
   const canvasShownOf = (step: ChangeReviewStep) => onCanvas[step.id] ?? opensOnCanvas(step);
-  const shownOf = (step: ChangeReviewStep) => shownStep(step, opened[step.id], canvasShownOf(step));
+  /** The artboard of a step's group on the stage: the one the member opened; a choice step opens on the variant the person kept, else on its first variant (A), whichever artboard is stored as its example. */
+  const openedOf = (step: ChangeReviewStep) => (step.id in opened ? opened[step.id] : stepIsChoice(step) ? openedMemberOf(step, step.choices.find((entry) => entry.mine && !entry.outdated)?.artboard ?? step.variants![0]!.artboard) : undefined);
+  const shownOf = (step: ChangeReviewStep) => shownStep(step, openedOf(step), canvasShownOf(step));
   const guard = (action: () => void) => (unsaved ? setLeaving(() => action) : action());
   const navigate = (target: View) => navigateTo(stepRoute(reviewId, target), "replace");
   const go = (target: View) => guard(() => navigate(target));
@@ -197,6 +206,23 @@ export function ReviewScreen({ reviewId, step }: { reviewId: string; step?: numb
           if (target !== undefined) go(target);
         };
 
+  // Keys 1 to 4 show the variant of that position on a choice step (nothing while a dialog is on screen).
+  variantKeyRef.current =
+    confirming || filing || leaving || view === "recap" || !review!.steps[view]!.variants || review!.steps[view]!.removed
+      ? undefined
+      : (position) => {
+          const current = review!.steps[view]!;
+          const variant = current.variants![position - 1];
+          if (variant) setOpened((previous) => ({ ...previous, [current.id]: openedMemberOf(current, variant.artboard) }));
+        };
+
+  /** Keeps a variant (and shows it), or takes the choice back when it is the one the member already kept. */
+  const choose = (index: number, artboard: string) => {
+    const current = review!.steps[index]!;
+    setOpened((previous) => ({ ...previous, [current.id]: openedMemberOf(current, artboard) }));
+    const kept = current.choices.find((entry) => entry.mine && !entry.outdated)?.artboard === artboard;
+    void (kept ? change("DELETE", `/steps/${current.id}/choice`) : change("PUT", `/steps/${current.id}/choice`, { artboard }));
+  };
   const answerOk = async (index: number) => {
     const next = await change("PUT", `/steps/${review!.steps[index]!.id}/ok`);
     if (next) navigate(nextUnanswered(next, index));
@@ -264,13 +290,14 @@ export function ReviewScreen({ reviewId, step }: { reviewId: string; step?: numb
           review={review!}
           index={view}
           controls={controlsOf(shownOf(review!.steps[view]!))}
-          openedMember={opened[review!.steps[view]!.id]}
+          openedMember={openedOf(review!.steps[view]!)}
           onOpenMember={(member) => setOpened((current) => ({ ...current, [review!.steps[view]!.id]: member }))}
           canvasShown={canvasShownOf(review!.steps[view]!)}
           onCanvasShown={(shown) => setOnCanvas((current) => ({ ...current, [review!.steps[view]!.id]: shown }))}
           failed={failed}
           onGo={go}
           onOk={() => guard(() => void answerOk(view))}
+          onChoose={(artboard) => choose(view, artboard)}
           onClearAndValidate={() => guard(() => clearFeedbackAndValidate(view))}
           onCancel={() => cancelOk(view)}
           onReopen={reopen}

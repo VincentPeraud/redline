@@ -77,6 +77,42 @@ it("shows the canvas cropped on the note, with its tag, a disabled Avant and no 
   await tab.close();
 });
 
+it("puts the stage in full screen without the question panel, and brings the panel back on the way out", async () => {
+  const { reviewId } = await declare();
+  const tab = await open(reviewId);
+  const toggle = tab.getByRole("button", { name: "Plein écran" });
+  const panel = tab.getByRole("complementary", { name: "Question de l'étape" });
+
+  expect(await toggle.getAttribute("aria-pressed")).toBe("false");
+  await toggle.click();
+  await expect.poll(() => tab.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(true);
+  await expect.poll(() => toggle.getAttribute("aria-pressed")).toBe("true");
+  await expect.poll(() => panel.isVisible()).toBe(false);
+  await toggle.click();
+  await expect.poll(() => tab.evaluate(() => document.fullscreenElement)).toBe(null);
+  await expect.poll(() => panel.isVisible()).toBe(true);
+
+  await tab.close();
+});
+
+it("keeps the button where the browser refuses full screen: the panel hides inside the window, Esc brings it back", async () => {
+  const { reviewId } = await declare();
+  const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await tab.addInitScript(() => Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false }));
+  await tab.goto(`${seam.server.url}/#/reviews/${reviewId}/steps/1`);
+  const toggle = tab.getByRole("button", { name: "Plein écran" });
+  const panel = tab.getByRole("complementary", { name: "Question de l'étape" });
+
+  await toggle.click();
+  await expect.poll(() => panel.isVisible()).toBe(false);
+  expect(await tab.evaluate(() => document.fullscreenElement)).toBe(null);
+  await tab.keyboard.press("Escape");
+  await expect.poll(() => panel.isVisible()).toBe(true);
+  expect(await toggle.getAttribute("aria-pressed")).toBe("false");
+
+  await tab.close();
+});
+
 it("pins the note with Alt + click, draws a zone with Alt + drag, and does nothing on empty canvas or a dimmed artboard", async () => {
   const { reviewId } = await declare();
   const tab = await open(reviewId);

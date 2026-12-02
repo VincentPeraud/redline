@@ -1,4 +1,4 @@
-import { activeSteps, stepIsModified, stepIsSeen, stepStatus, type ArtboardRef, type ChangeReview, type ChangeReviewStep } from "@redline/shared";
+import { activeSteps, choiceText, stepIsChoice, stepIsModified, stepIsSeen, stepStatus, type ArtboardRef, type ChangeReview, type ChangeReviewStep } from "@redline/shared";
 import { type Route } from "./router.js";
 import { canvasViewOf, hasCanvasView } from "./reviewMixed.js";
 import { counted } from "./plural.js";
@@ -56,13 +56,29 @@ export const STEP_STATE = {
   modified: { label: "Modifié", dot: styles.dotChanged },
 } as const;
 
-export const stepStateOf = (step: ChangeReviewStep): keyof typeof STEP_STATE => (stepIsModified(step) ? "modified" : stepStatus(step.answers, step.pins));
+export const stepStateOf = (step: ChangeReviewStep): keyof typeof STEP_STATE => (stepIsModified(step) ? "modified" : stepStatus(step.answers, step.pins, step.choices));
+
+/** What the menu says of a step: its state, or "Choix : B · Au-dessus du texte" once a variant was chosen. */
+export function stepStateText(step: ChangeReviewStep): string {
+  const state = stepStateOf(step);
+  const choice = state === "ok" ? choiceText(step) : undefined;
+  return choice ? `Choix : ${choice}` : STEP_STATE[state].label;
+}
 
 /** The step as the top bar and the stage show it: the example, the artboard of the group whose thumbnail was opened (its own fields; the example's tweak values and group do not apply to it), or the canvas of a mixed step. */
 export function shownStep(step: ChangeReviewStep, member: number | undefined, canvas = false): ChangeReviewStep {
   if (canvas && hasCanvasView(step)) return canvasViewOf(step);
   const other = member === undefined ? undefined : step.others?.[member];
+  // The variants of a choice step are new proposals: no "Avant" for them, and the step's tweaks apply to each.
+  if (stepIsChoice(step)) {
+    const { baselineVersionId: _baseline, baselineAt: _baselineAt, isNew: _isNew, ...kept } = other ? shownMember(step, other, member!) : step;
+    return { ...kept, ...(other ? { tweaks: step.tweaks } : {}) };
+  }
   if (!other) return step;
+  return shownMember(step, other, member!);
+}
+
+function shownMember(step: ChangeReviewStep, other: NonNullable<ChangeReviewStep["others"]>[number], member: number): ChangeReviewStep {
   return {
     ...step,
     id: `${step.id}#${member}`,
