@@ -75,7 +75,7 @@ it("shows a choice step with tabs and one button per variant, without the OK but
   await tab.goto(`${seam.server.url}/#/reviews/${reviewId}/steps/1`);
 
   const panel = tab.getByRole("complementary", { name: "Question de l'étape" });
-  await expect.poll(() => panel.textContent()).toContain("3 variantes");
+  await expect.poll(() => panel.textContent()).toContain("Page Meeting");
   expect(await tab.getByRole("tab").allTextContents()).toEqual(["A · Sous le texte", "B · Au-dessus du texte", "C · Colonne de droite"]);
   expect(await tab.getByRole("tab", { name: /^A ·/ }).getAttribute("aria-selected")).toBe("true");
   expect(await panel.getByRole("heading", { level: 2 }).textContent()).toBe("Bloc Décisions");

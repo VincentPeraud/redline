@@ -299,7 +299,7 @@ export function StepView({
           <div>
             <div className={cx(styles.kicker, (group || choice) && styles.kickerGroup)}>
               <span>
-                {choice ? `Page ${step.pageTitle} · ${step.variants!.length} variantes` : group ? `${counted(pageCount, "page", "pages")} · ${size} artboards` : stepIsCanvasOnly(step) ? `Page ${step.pageTitle} · canevas` : hasCanvasView(step) ? `Page ${step.pageTitle} · artboard et canevas` : `Page ${step.pageTitle} · étape ${stepNumber(review, index)} / ${activeSteps(review.steps).length}`}
+                {choice ? `Page ${step.pageTitle}` : group ? `${counted(pageCount, "page", "pages")} · ${size} artboards` : stepIsCanvasOnly(step) ? `Page ${step.pageTitle} · canevas` : hasCanvasView(step) ? `Page ${step.pageTitle} · artboard et canevas` : `Page ${step.pageTitle} · étape ${stepNumber(review, index)} / ${activeSteps(review.steps).length}`}
               </span>
               <span className={styles.chips}>
                 {group && <span className={styles.chip}>Groupé</span>}

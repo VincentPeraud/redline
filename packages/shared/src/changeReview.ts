@@ -382,7 +382,7 @@ export const stepIsMultiPage = (step: { pageId: string; artboard: string; others
 
 /** "Badge cmux (17 artboards)" for a group (its title, else its example's), "Page · artboard" for a single step. */
 export const stepLabel = (step: { title?: string; pageTitle: string; artboardTitle: string; others?: readonly unknown[]; variants?: readonly unknown[] }): string => {
-  if (step.variants) return step.title ?? `${step.pageTitle} · ${step.variants.length} variantes`;
+  if (step.variants) return step.title ?? `Choisir entre ${step.variants.length} variantes`;
   const name = step.title ?? `${step.pageTitle} · ${step.artboardTitle}`;
   return stepIsGroup(step) ? `${name} (${step.others!.length + 1} artboards)` : name;
 };

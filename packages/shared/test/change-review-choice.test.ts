@@ -33,7 +33,7 @@ describe("a choice step", () => {
   it("is named by its title, else by its number of variants, and is not a group", () => {
     const named = { title: "Decisions block", pageTitle: "Meeting", artboardTitle: "A", others: [{}, {}], variants };
     expect(stepLabel(named)).toBe("Decisions block");
-    expect(stepLabel({ ...named, title: undefined })).toBe("Meeting · 3 variantes");
+    expect(stepLabel({ ...named, title: undefined })).toBe("Choisir entre 3 variantes");
     expect(stepIsGroup(named)).toBe(false);
     expect(stepIsGroup({ others: [{}] })).toBe(true);
   });
