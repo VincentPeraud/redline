@@ -190,8 +190,8 @@ export function ReviewScreen({ reviewId, step }: { reviewId: string; step?: numb
   if (activeSteps(review!.steps).length === 0 && !hasRemarks && (review!.state === "open" || review!.state === "filed")) return <StateScreen status="empty" review={review} onRetry={() => void reload()} />;
   const view: View = step === undefined ? (review!.state !== "open" ? "recap" : nextUnanswered(review!, -1)) : step === "recap" || step > review!.steps.length ? "recap" : step - 1;
   const canvasShownOf = (step: ChangeReviewStep) => onCanvas[step.id] ?? opensOnCanvas(step);
-  /** The artboard of a step's group on the stage: the one the member opened; a choice step opens on its first variant (A), whichever artboard is stored as its example. */
-  const openedOf = (step: ChangeReviewStep) => (step.id in opened ? opened[step.id] : stepIsChoice(step) ? openedMemberOf(step, step.variants![0]!.artboard) : undefined);
+  /** The artboard of a step's group on the stage: the one the member opened; a choice step opens on the variant the person kept, else on its first variant (A), whichever artboard is stored as its example. */
+  const openedOf = (step: ChangeReviewStep) => (step.id in opened ? opened[step.id] : stepIsChoice(step) ? openedMemberOf(step, step.choices.find((entry) => entry.mine && !entry.outdated)?.artboard ?? step.variants![0]!.artboard) : undefined);
   const shownOf = (step: ChangeReviewStep) => shownStep(step, openedOf(step), canvasShownOf(step));
   const guard = (action: () => void) => (unsaved ? setLeaving(() => action) : action());
   const navigate = (target: View) => navigateTo(stepRoute(reviewId, target), "replace");
