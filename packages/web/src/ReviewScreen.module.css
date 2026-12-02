@@ -2430,12 +2430,14 @@ a.button:hover {
   overflow: hidden;
 }
 
-/* The tags join the flow under the tabs, so wrapped tabs are never covered. */
-.stageChoice .tag {
-  position: static;
+/* The tags hang under the tabs, over the top of the artboard as on any step: they never push it down, and wrapped tabs are never covered. */
+.variantHead {
+  position: relative;
   flex: 0 0 auto;
-  align-self: center;
-  transform: none;
+}
+
+.stageChoice .tag {
+  top: calc(100% + var(--space-2));
 }
 
 /* A variant that is gone stays on its tab (it says so on the stage) but reads as unavailable. */

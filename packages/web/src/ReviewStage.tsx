@@ -149,7 +149,9 @@ export function ReviewStage({
   const viewsStrip = hasCanvas && !stepIsGroup(example) && example.artboardEntry !== undefined;
   return (
     <main className={cx(styles.stage, stepIsGroup(example) && styles.stageGroup, stepIsChoice(example) && styles.stageChoice, viewsStrip && styles.stageMixed, scrolling && styles.stageScroll)}>
-      {stepIsChoice(example) && <VariantTabs example={example} openedMember={openedMember} onOpenMember={onOpenMember} />}
+      {stepIsChoice(example) ? (
+        <div className={styles.variantHead}>
+          <VariantTabs example={example} openedMember={openedMember} onOpenMember={onOpenMember} />
       {canvasOnly && (
         <span data-testid="review-canvas-tag" className={styles.tag}>
           Canevas de la page · {step.pageTitle}
@@ -164,6 +166,26 @@ export function ReviewStage({
         <span data-testid="review-modified-tag" className={styles.tag}>
           Nouvelle version{step.modifiedBy ? ` de ${step.modifiedBy}` : ""} depuis ta revue{step.modifiedAt ? ` · ${relativeTime(step.modifiedAt)}` : ""}
         </span>
+      )}
+        </div>
+      ) : (
+        <>
+      {canvasOnly && (
+        <span data-testid="review-canvas-tag" className={styles.tag}>
+          Canevas de la page · {step.pageTitle}
+        </span>
+      )}
+      {controls.showBefore && step.baselineAt && (
+        <span data-testid="review-before-tag" className={styles.tag}>
+          Avant · version du {formatWhen(step.baselineAt)}, avant la série
+        </span>
+      )}
+      {modified && !controls.showBefore && (
+        <span data-testid="review-modified-tag" className={styles.tag}>
+          Nouvelle version{step.modifiedBy ? ` de ${step.modifiedBy}` : ""} depuis ta revue{step.modifiedAt ? ` · ${relativeTime(step.modifiedAt)}` : ""}
+        </span>
+      )}
+        </>
       )}
       <div className={styles.shotBody}>
       <div ref={stage} className={cx(styles.shotArea, scrolling && styles.shotAreaScroll, !scrolling && !phone && styles.shotAreaHinted)} tabIndex={scrolling ? 0 : undefined} aria-label={scrolling ? "Artboard, fais défiler pour tout voir" : undefined}>
