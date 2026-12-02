@@ -72,6 +72,10 @@ export interface StoredChoice {
   personId?: string;
   artboard: string;
   at: string;
+  /** The version of the chosen artboard the person saw; absent when it had none. */
+  artboardVersion?: string;
+  /** The step's texts or variants changed after the choice. */
+  stale?: boolean;
 }
 
 /** A reviewer's pin as stored: several per person and step, numbered per step. */
@@ -186,6 +190,8 @@ export class ChangeReviewStore {
         person_id TEXT NOT NULL DEFAULT '',
         artboard TEXT NOT NULL,
         at TEXT NOT NULL,
+        artboard_version TEXT,
+        stale INTEGER NOT NULL DEFAULT 0,
         UNIQUE (step_id, person_id)
       );
       CREATE TABLE IF NOT EXISTS change_review_pins (
@@ -222,6 +228,9 @@ export class ChangeReviewStore {
     if (!stepColumns.includes("pin_seq")) db.exec("ALTER TABLE change_review_steps ADD COLUMN pin_seq INTEGER NOT NULL DEFAULT 0");
     for (const column of ["member_versions", "on_page_id", "on_artboard"]) if (!answerColumns.includes(column)) db.exec(`ALTER TABLE change_review_answers ADD COLUMN ${column} TEXT`);
     if (!answerColumns.includes("stale")) db.exec("ALTER TABLE change_review_answers ADD COLUMN stale INTEGER NOT NULL DEFAULT 0");
+    const choiceColumns = (db.prepare("PRAGMA table_info(change_review_choices)").all() as { name: string }[]).map((column) => column.name);
+    if (!choiceColumns.includes("artboard_version")) db.exec("ALTER TABLE change_review_choices ADD COLUMN artboard_version TEXT");
+    if (!choiceColumns.includes("stale")) db.exec("ALTER TABLE change_review_choices ADD COLUMN stale INTEGER NOT NULL DEFAULT 0");
     const columns = (db.prepare("PRAGMA table_info(change_reviews)").all() as { name: string }[]).map((column) => column.name);
     for (const column of ["fetched_by", "fetched_at", "filed_by", "filed_at", "fetched_result", "fetched_session", "session_id"]) if (!columns.includes(column)) db.exec(`ALTER TABLE change_reviews ADD COLUMN ${column} TEXT`);
   }
@@ -287,12 +296,13 @@ export class ChangeReviewStore {
    */
   merge(reviewId: string, steps: StepToStore[], label?: string): void {
     this.db.transaction(() => {
-      const before = new Map((this.db.prepare("SELECT id, changed, look_at, question FROM change_review_steps WHERE review_id = ?").all(reviewId) as { id: string; changed: string; look_at: string; question: string }[]).map((row) => [row.id, row]));
+      const before = new Map((this.db.prepare("SELECT id, changed, look_at, question, variants FROM change_review_steps WHERE review_id = ?").all(reviewId) as { id: string; changed: string; look_at: string; question: string; variants: string | null }[]).map((row) => [row.id, row]));
       const update = this.db.prepare("UPDATE change_review_steps SET position = ?, changed = ?, look_at = ?, question = ?, mobile = ?, baseline_version = COALESCE(?, baseline_version), others = ?, title = ?, targets = ?, variants = ? WHERE id = ? AND review_id = ?");
       const insert = this.db.prepare("INSERT INTO change_review_steps (id, review_id, position, page_id, artboard, changed, look_at, question, tweaks, mobile, baseline_version, others, title, targets, canvas_elements, variants) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       const outdateAnswers = this.db.prepare("UPDATE change_review_answers SET stale = 1 WHERE step_id = ?");
       const outdatePins = this.db.prepare("UPDATE change_review_pins SET stale = 1 WHERE step_id = ?");
-      const outdate = { run: (stepId: string) => (outdateAnswers.run(stepId), outdatePins.run(stepId)) };
+      const outdateChoices = this.db.prepare("UPDATE change_review_choices SET stale = 1 WHERE step_id = ?");
+      const outdate = { run: (stepId: string) => (outdateAnswers.run(stepId), outdatePins.run(stepId), outdateChoices.run(stepId)) };
       steps.forEach((step, position) => {
         if (!step.id) {
           insert.run(randomUUID(), reviewId, position, step.pageId, step.artboard, step.changed, step.lookAt, step.question, tweaksColumn(step), step.mobile ? 1 : 0, step.baseline ?? null, othersColumn(step), step.title ?? null, targetsColumn(step), canvasElementsColumn(step), variantsColumn(step));
@@ -300,7 +310,12 @@ export class ChangeReviewStore {
         }
         update.run(position, step.changed, step.lookAt, step.question, step.mobile ? 1 : 0, step.baseline ?? null, othersColumn(step), step.title ?? null, targetsColumn(step), variantsColumn(step), step.id, reviewId);
         const old = before.get(step.id);
-        if (old && (old.changed !== step.changed || old.look_at !== step.lookAt || old.question !== step.question)) outdate.run(step.id);
+        if (old && (old.changed !== step.changed || old.look_at !== step.lookAt || old.question !== step.question || old.variants !== variantsColumn(step))) outdate.run(step.id);
+        // A choice on an artboard that is no longer among the variants is dropped.
+        if (step.variants) {
+          const kept = step.variants.map((variant) => variant.artboard);
+          this.db.prepare(`DELETE FROM change_review_choices WHERE step_id = ? AND artboard NOT IN (${kept.map(() => "?").join(", ")})`).run(step.id, ...kept);
+        }
       });
       if (label) this.db.prepare("UPDATE change_reviews SET label = ? WHERE id = ?").run(label, reviewId);
     })();
@@ -415,6 +430,9 @@ export class ChangeReviewStore {
           this.db.prepare(`UPDATE ${table} SET on_page_id = ? WHERE step_id = ? AND on_page_id = ? AND on_artboard = ?`).run(toPageId, group.id, fromPageId, file);
         }
       }
+      if (seenOnSource !== undefined && seenOnTarget !== undefined) {
+        for (const { id } of [...steps, ...groups]) this.db.prepare("UPDATE change_review_choices SET artboard_version = ? WHERE step_id = ? AND artboard = ? AND artboard_version = ?").run(seenOnTarget, id, file, seenOnSource);
+      }
       return [...new Set([...steps, ...groups].map((step) => step.review_id))];
     })();
   }
@@ -511,16 +529,26 @@ export class ChangeReviewStore {
   /** Every choice of the review. */
   choices(reviewId: string): StoredChoice[] {
     const rows = this.db
-      .prepare("SELECT c.id, c.step_id, c.person_id, c.artboard, c.at FROM change_review_choices c JOIN change_review_steps s ON s.id = c.step_id WHERE s.review_id = ? ORDER BY c.at, c.rowid")
-      .all(reviewId) as { id: string; step_id: string; person_id: string; artboard: string; at: string }[];
-    return rows.map((row) => ({ id: row.id, stepId: row.step_id, ...(row.person_id ? { personId: row.person_id } : {}), artboard: row.artboard, at: row.at }));
+      .prepare("SELECT c.id, c.step_id, c.person_id, c.artboard, c.at, c.artboard_version, c.stale FROM change_review_choices c JOIN change_review_steps s ON s.id = c.step_id WHERE s.review_id = ? ORDER BY c.at, c.rowid")
+      .all(reviewId) as { id: string; step_id: string; person_id: string; artboard: string; at: string; artboard_version: string | null; stale: number }[];
+    return rows.map((row) => ({
+      id: row.id,
+      stepId: row.step_id,
+      ...(row.person_id ? { personId: row.person_id } : {}),
+      artboard: row.artboard,
+      at: row.at,
+      ...(row.artboard_version ? { artboardVersion: row.artboard_version } : {}),
+      ...(row.stale ? { stale: true } : {}),
+    }));
   }
 
   /** The person keeps this variant (one per person and step: choosing again replaces it). */
-  setChoice(stepId: string, personId: string | undefined, artboard: string): void {
+  setChoice(stepId: string, personId: string | undefined, artboard: string, artboardVersion?: string): void {
     this.db
-      .prepare("INSERT INTO change_review_choices (id, step_id, person_id, artboard, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (step_id, person_id) DO UPDATE SET artboard = excluded.artboard, at = excluded.at")
-      .run(randomUUID(), stepId, personId ?? "", artboard, new Date().toISOString());
+      .prepare(
+        "INSERT INTO change_review_choices (id, step_id, person_id, artboard, at, artboard_version) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (step_id, person_id) DO UPDATE SET artboard = excluded.artboard, at = excluded.at, artboard_version = excluded.artboard_version, stale = 0",
+      )
+      .run(randomUUID(), stepId, personId ?? "", artboard, new Date().toISOString(), artboardVersion ?? null);
   }
 
   removeChoice(stepId: string, personId: string | undefined): void {

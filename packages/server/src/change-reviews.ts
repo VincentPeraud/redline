@@ -300,11 +300,15 @@ function viewOf(store: Store, review: StoredReview, viewer: Viewer): ChangeRevie
         for (const key of changed.others) republished.others.add(key);
         return { id: answer.id, kind: answer.kind, ...(answer.text !== undefined ? { text: answer.text } : {}), ...(person ? { person } : {}), at: answer.at, mine: (answer.personId ?? "") === own, ...(outdated ? { outdated } : {}), ...(answer.on ? { on: answer.on } : {}) };
       });
+    // A choice on an artboard that is not a variant any more is not shown; one whose artboard was republished since, or whose step's texts changed, is outdated.
     const stepChoices = storedChoices
-      .filter((choice) => choice.stepId === step.id)
+      .filter((choice) => choice.stepId === step.id && step.variants?.some((variant) => variant.artboard === choice.artboard))
       .map((choice): ChangeReviewChoice => {
         const person = store.getPerson(choice.personId);
-        return { id: choice.id, artboard: choice.artboard, ...(person ? { person } : {}), at: choice.at, mine: (choice.personId ?? "") === own };
+        const target = storedArtboards(step).find((ref) => ref.artboard === choice.artboard)!;
+        const seenVersion = currentArtboardVersion(recordsOf(target.pageId), choice.artboard)?.id;
+        const outdated = choice.stale === true || (choice.artboardVersion !== undefined && seenVersion !== undefined && choice.artboardVersion !== seenVersion);
+        return { id: choice.id, artboard: choice.artboard, ...(outdated ? { outdated: true } : {}), ...(person ? { person } : {}), at: choice.at, mine: (choice.personId ?? "") === own };
       });
     const stepPins = storedPins
       .filter((pin) => pin.stepId === step.id)
@@ -345,12 +349,13 @@ function viewOf(store: Store, review: StoredReview, viewer: Viewer): ChangeRevie
       ...(canvas ? { canvas } : {}),
       ...(removed ? { removed } : {}),
       ...(step.others
-        ? { others: currentOthers.map(({ member, current: version }, index) => ({ pageId: member.pageId, artboard: member.artboard, ...describe(member, member.baseline, removals[index + 1]), ...(republished.others.has(artboardKey(member)) ? { modified: true, ...modifiedFields(version) } : {}) })) }
+        ? { others: currentOthers.map(({ member, current: version }, index) => ({ pageId: member.pageId, artboard: member.artboard, ...describe(member, member.baseline, removals[index + 1]), ...(step.variants && removals[index + 1] ? { removed: removals[index + 1] } : {}), ...(republished.others.has(artboardKey(member)) ? { modified: true, ...modifiedFields(version) } : {}) })) }
         : {}),
       ...(step.tweaks ? { tweaks: step.tweaks } : {}),
       ...(step.mobile ? { mobile: true } : {}),
       ...(step.targets ? { targets: step.targets } : {}),
       ...(step.variants ? { variants: step.variants } : {}),
+      ...(step.variants && removals[0] && !removed ? { exampleRemoved: removals[0] } : {}),
       answers: stepAnswers,
       choices: stepChoices,
       pins: stepPins,
@@ -503,7 +508,8 @@ export function declareChangeReview({ store, access, terminalSessions }: Pick<Re
   if (unknownVersions.length > 0) return { status: 400, error: `Unknown baseline versions (use a version id of the page, as given by publish_page), fix the declaration: ${unknownVersions.join("; ")}.` };
 
   const tweakErrors = declared.flatMap((step) => {
-    const available = manifestOf(store, step.pageId).tweaks.filter((tweak) => tweak.artboard === undefined || tweak.artboard === step.artboard);
+    // On a choice step the values apply to every variant: only the page's own tweaks do (one scoped to an artboard would exist for a single variant).
+    const available = manifestOf(store, step.pageId).tweaks.filter((tweak) => tweak.artboard === undefined || (!step.variants && tweak.artboard === step.artboard));
     return Object.entries(step.tweaks ?? {}).flatMap(([id, value]) => {
       const tweak = available.find((candidate) => candidate.id === id);
       if (!tweak) return [`${describe(step)}: no tweak "${id}" (available: ${available.map((candidate) => candidate.id).join(", ") || "none"})`];
@@ -828,8 +834,10 @@ export function registerChangeReviewRoutes(app: FastifyInstance, store: Store): 
     const step = stepOf(review.id, req.params.stepId)!;
     if (!step.variants) return reply.code(409).send({ error: "this step has no variants to choose from" });
     const { artboard } = req.body ?? {};
-    if (!step.variants.some((variant) => variant.artboard === artboard)) return reply.code(400).send({ error: "artboard must be one of the step's variants" });
-    store.changeReviews.setChoice(step.id, viewerPersonId(req.viewer), artboard as string);
+    const variant = storedArtboards(step).find((ref) => step.variants!.some((entry) => entry.artboard === ref.artboard) && ref.artboard === artboard);
+    if (!variant) return reply.code(400).send({ error: "artboard must be one of the step's variants" });
+    if (removalOf(store, review, variant)) return reply.code(409).send({ error: "this variant no longer exists: choose another one" });
+    store.changeReviews.setChoice(step.id, viewerPersonId(req.viewer), artboard as string, currentArtboardVersion(store.listVersionRecords(variant.pageId), variant.artboard)?.id);
     announceReviewChange(store, review.id);
     return viewOf(store, review, req.viewer);
   });
@@ -837,6 +845,7 @@ export function registerChangeReviewRoutes(app: FastifyInstance, store: Store): 
   app.delete<{ Params: { reviewId: string; stepId: string } }>("/api/change-reviews/:reviewId/steps/:stepId/choice", async (req, reply) => {
     const review = openReviewFor(reply, req.params.reviewId, { stepId: req.params.stepId });
     if (!review) return reply;
+    if (!stepOf(review.id, req.params.stepId)?.variants) return reply.code(409).send({ error: "this step has no variants to choose from" });
     store.changeReviews.removeChoice(req.params.stepId, viewerPersonId(req.viewer));
     announceReviewChange(store, review.id);
     return viewOf(store, review, req.viewer);
@@ -979,6 +988,7 @@ export function registerChangeReviewRoutes(app: FastifyInstance, store: Store): 
   app.post<{ Params: { reviewId: string; stepId: string } }>("/api/change-reviews/:reviewId/steps/:stepId/clear-and-validate", async (req, reply) => {
     const review = openReviewFor(reply, req.params.reviewId, { stepId: req.params.stepId });
     if (!review) return reply;
+    if (stepOf(review.id, req.params.stepId)?.variants) return reply.code(409).send({ error: "this step asks which variant to keep: choose one instead of answering OK" });
     const personId = viewerPersonId(req.viewer);
     store.changeReviews.clearFeedback(req.params.stepId, personId);
     store.changeReviews.addOk(req.params.stepId, personId, seenNow(stepOf(review.id, req.params.stepId)));

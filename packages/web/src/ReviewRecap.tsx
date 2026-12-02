@@ -1,4 +1,4 @@
-import { activeSteps, choiceText, reviewPlace, stepIsGroup, stepLabel, stepStatus, type ArtboardRef, type ChangeReview, type ChangeReviewAnswer, type ChangeReviewStep } from "@redline/shared";
+import { activeSteps, choiceText, reviewPlace, stepIsChoice, stepIsGroup, stepLabel, stepStatus, type ArtboardRef, type ChangeReview, type ChangeReviewAnswer, type ChangeReviewStep } from "@redline/shared";
 import { cx } from "./ui/index.js";
 import { personName } from "./ReviewRemark.js";
 import { recapOf } from "./recapRules.js";
@@ -157,7 +157,8 @@ export function ReviewRecap({
               </div>
               {items.map((item) => {
                 const entry = item.kind === "pin" ? item.pin : item.answer;
-                const onArtboard = stepIsGroup(step) ? ` · sur ${titleOfArtboard(step, entry.on ?? step)}` : "";
+                // A group's remark and pin say the artboard they sit on; on a choice step only a pin does (the general remark is about the choice).
+                const onArtboard = stepIsGroup(step) || (stepIsChoice(step) && item.kind === "pin") ? ` · sur ${titleOfArtboard(step, entry.on ?? step)}` : "";
                 const where = item.kind === "pin" ? `${pinTargetLabel(item.pin, true)}${onArtboard}${item.pin.seenIn ? ` · ${item.pin.seenIn}` : ""}` : `Remarque générale${onArtboard}`;
                 return (
                   <div key={entry.id} className={styles.recapItem}>

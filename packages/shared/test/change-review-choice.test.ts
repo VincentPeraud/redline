@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choiceText, mergeSteps, openedArtboard, openedMemberOf, progressOf, reviewResult, stepIsGroup, stepIsSeen, stepKey, stepLabel, stepStatus, type ChangeReviewAnswer, type ChangeReviewChoice, type StepVariant } from "@redline/shared";
+import { choiceText, mergeSteps, openedArtboard, openedMemberOf, progressOf, reviewResult, stepIsGroup, stepIsModified, stepIsSeen, stepKey, stepLabel, stepStatus, type ChangeReviewAnswer, type ChangeReviewChoice, type StepVariant } from "@redline/shared";
 
 const person = (name: string) => ({ id: name, name, email: "", initials: name.slice(0, 2) });
 const choice = (name: string, artboard: string, mine = false): ChangeReviewChoice => ({ id: `c-${name}`, artboard, person: person(name), at: "2026-11-13T10:00:00Z", mine });
@@ -68,10 +68,21 @@ describe("a choice step", () => {
     expect(openedArtboard(shown, 0)).toBe("b.html");
   });
 
-  it("says the choice as 'B · label': the viewer's own, else the first", () => {
+  it("says the choice as 'B · label', or every reviewer's choice when they disagree, ignoring outdated ones", () => {
     expect(choiceText({ variants, choices: [] })).toBeUndefined();
-    expect(choiceText({ variants, choices: [choice("Victor", "c.html"), choice("Ana", "b.html", true)] })).toBe("B · Au-dessus du texte");
     expect(choiceText({ variants, choices: [choice("Victor", "c.html")] })).toBe("C · Colonne de droite");
+    expect(choiceText({ variants, choices: [choice("Ana", "b.html", true), choice("Victor", "c.html")] })).toBe("B (toi), C (Victor)");
+    expect(choiceText({ variants, choices: [{ ...choice("Ana", "b.html", true), outdated: true }, choice("Victor", "c.html")] })).toBe("C · Colonne de droite");
+  });
+
+  it("does not count an outdated choice: the step is Modifié, not seen", () => {
+    const outdated = { ...choice("Ana", "b.html", true), outdated: true };
+
+    expect(stepStatus([], [], [outdated])).toBe("unseen");
+    expect(stepIsSeen(step("s1", { choices: [outdated] }))).toBe(false);
+    expect(stepIsModified(step("s1", { choices: [outdated] }))).toBe(true);
+    expect(stepIsModified(step("s1", { choices: [outdated, choice("Victor", "a.html")] }))).toBe(false);
+    expect(progressOf([step("s1", { choices: [outdated] })], 0).segments).toEqual(["modified"]);
   });
 });
 
@@ -110,5 +121,18 @@ describe("the result of a review with choice steps", () => {
     expect(remarked.choices).toMatchObject([{ stepId: "s1", chosen: [] }]);
     expect(unseen.choices).toBeUndefined();
     expect(unseen.notSeen.map((entry) => entry.stepId)).toEqual(["s1", "s2"]);
+  });
+
+  it("reports a remark on the variant its author chose, without claiming the other variants, and on the step when they chose none", () => {
+    const members = variants.map((variant) => ({ pageId: "p", artboard: variant.artboard, label: `Meeting · ${variant.artboard}` }));
+    const withRemark = (choices: ChangeReviewChoice[]) => reviewResult({ ...input(choices, [{ ...remark("Ana"), person: person("Ana") }]), steps: [{ ...input(choices, [remark("Ana")]).steps[0]!, members }] });
+
+    const chosen = withRemark([choice("Ana", "c.html")]).remarks[0]!;
+    const none = withRemark([]).remarks[0]!;
+
+    expect(chosen).toMatchObject({ artboard: "c.html", onLabel: "Meeting · c.html" });
+    expect(chosen).not.toHaveProperty("alsoOn");
+    expect(none).not.toHaveProperty("onLabel");
+    expect(none).not.toHaveProperty("alsoOn");
   });
 });

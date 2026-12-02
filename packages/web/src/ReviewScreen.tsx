@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { activeSteps, openedMemberOf, stepIsSeen, type ArtboardRef, type ChangeReview, type ChangeReviewPresence, type ChangeReviewStep } from "@redline/shared";
+import { activeSteps, openedMemberOf, stepIsChoice, stepIsSeen, type ArtboardRef, type ChangeReview, type ChangeReviewPresence, type ChangeReviewStep } from "@redline/shared";
 import { navigateTo } from "./router.js";
 import { isEditableTarget } from "./isEditableTarget.js";
 import { subscribeServerEvents } from "./serverEvents.js";
@@ -190,7 +190,9 @@ export function ReviewScreen({ reviewId, step }: { reviewId: string; step?: numb
   if (activeSteps(review!.steps).length === 0 && !hasRemarks && (review!.state === "open" || review!.state === "filed")) return <StateScreen status="empty" review={review} onRetry={() => void reload()} />;
   const view: View = step === undefined ? (review!.state !== "open" ? "recap" : nextUnanswered(review!, -1)) : step === "recap" || step > review!.steps.length ? "recap" : step - 1;
   const canvasShownOf = (step: ChangeReviewStep) => onCanvas[step.id] ?? opensOnCanvas(step);
-  const shownOf = (step: ChangeReviewStep) => shownStep(step, opened[step.id], canvasShownOf(step));
+  /** The artboard of a step's group on the stage: the one the member opened; a choice step opens on its first variant (A), whichever artboard is stored as its example. */
+  const openedOf = (step: ChangeReviewStep) => (step.id in opened ? opened[step.id] : stepIsChoice(step) ? openedMemberOf(step, step.variants![0]!.artboard) : undefined);
+  const shownOf = (step: ChangeReviewStep) => shownStep(step, openedOf(step), canvasShownOf(step));
   const guard = (action: () => void) => (unsaved ? setLeaving(() => action) : action());
   const navigate = (target: View) => navigateTo(stepRoute(reviewId, target), "replace");
   const go = (target: View) => guard(() => navigate(target));
@@ -218,7 +220,7 @@ export function ReviewScreen({ reviewId, step }: { reviewId: string; step?: numb
   const choose = (index: number, artboard: string) => {
     const current = review!.steps[index]!;
     setOpened((previous) => ({ ...previous, [current.id]: openedMemberOf(current, artboard) }));
-    const kept = current.choices.find((entry) => entry.mine)?.artboard === artboard;
+    const kept = current.choices.find((entry) => entry.mine && !entry.outdated)?.artboard === artboard;
     void (kept ? change("DELETE", `/steps/${current.id}/choice`) : change("PUT", `/steps/${current.id}/choice`, { artboard }));
   };
   const answerOk = async (index: number) => {
@@ -288,7 +290,7 @@ export function ReviewScreen({ reviewId, step }: { reviewId: string; step?: numb
           review={review!}
           index={view}
           controls={controlsOf(shownOf(review!.steps[view]!))}
-          openedMember={opened[review!.steps[view]!.id]}
+          openedMember={openedOf(review!.steps[view]!)}
           onOpenMember={(member) => setOpened((current) => ({ ...current, [review!.steps[view]!.id]: member }))}
           canvasShown={canvasShownOf(review!.steps[view]!)}
           onCanvasShown={(shown) => setOnCanvas((current) => ({ ...current, [review!.steps[view]!.id]: shown }))}

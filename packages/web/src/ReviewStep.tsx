@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { activeSteps, progressOf, renderingKey, stepIsCanvasOnly, stepIsChoice, stepIsGroup, stepIsModified, stepLabel, stepStatus, variantLetter, variantName, type ChangeReview, type ChangeReviewStep, type ReviewPin, type TweakValues } from "@redline/shared";
+import { activeSteps, progressOf, renderingKey, stepIsCanvasOnly, stepIsChoice, stepIsGroup, stepIsModified, stepLabel, stepStatus, variantLetter, variantName, variantRemoved, type ChangeReview, type ChangeReviewStep, type ReviewPin, type TweakValues } from "@redline/shared";
 import { type StepControls } from "./useReviewControls.js";
 import { usePhone } from "./usePhone.js";
 import { cx } from "./ui/index.js";
@@ -36,7 +36,7 @@ function ChoiceOptions({ step, own, finished, onChoose }: { step: ChangeReviewSt
   return (
     <div role="group" aria-label="Variantes" data-testid="review-choice" className={styles.choiceList}>
       {step.variants!.map((variant, index) => (
-        <button key={variant.artboard} type="button" aria-pressed={own === variant.artboard} disabled={finished} className={cx(styles.choiceOption, own === variant.artboard && styles.choiceOptionOn)} onClick={() => onChoose(variant.artboard)}>
+        <button key={variant.artboard} type="button" aria-pressed={own === variant.artboard} disabled={finished || variantRemoved(step, variant.artboard)} className={cx(styles.choiceOption, own === variant.artboard && styles.choiceOptionOn)} onClick={() => onChoose(variant.artboard)}>
           <span className={styles.choiceLetter}>{variantLetter(index)}</span>
           {variant.label}
         </button>
@@ -87,8 +87,8 @@ export function StepView({
   const others = step.answers.filter((answer) => !answer.mine);
   const status = stepStatus(step.answers, step.pins, step.choices);
   const choice = stepIsChoice(step);
-  const ownChoice = step.choices.find((entry) => entry.mine)?.artboard;
-  const theirChoices = step.choices.filter((entry) => !entry.mine);
+  const ownChoice = step.choices.find((entry) => entry.mine && !entry.outdated)?.artboard;
+  const theirChoices = step.choices.filter((entry) => !entry.mine && !entry.outdated);
   const finished = review.state !== "open";
   const [keptUnsaved, setKeptUnsaved] = useState(false);
   const phone = usePhone();

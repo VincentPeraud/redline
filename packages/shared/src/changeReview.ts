@@ -133,6 +133,8 @@ export interface ChangeReviewAnswer {
 export interface ChangeReviewChoice {
   id: string;
   artboard: string;
+  /** The chosen artboard was republished after the choice, or the step's texts changed: it no longer counts until its author chooses again. */
+  outdated?: boolean;
   /** Absent when the instance has no accounts. */
   person?: Person;
   at: string;
@@ -216,6 +218,8 @@ export interface ChangeReviewMember extends ArtboardRef {
   baselineVersionId?: string;
   baselineAt?: string;
   isNew?: boolean;
+  /** Set when this artboard is gone (a variant of a choice step then cannot be chosen). */
+  removed?: StepRemoval;
   /** Republished after one of the answers: marked in the thumbnails. */
   modified?: boolean;
   modifiedBy?: string;
@@ -252,6 +256,8 @@ export interface ChangeReviewStep extends ChangeReviewStepInput {
   answers: ChangeReviewAnswer[];
   /** Who chose which variant, on a choice step (empty elsewhere). */
   choices: ChangeReviewChoice[];
+  /** On a choice step: the example variant is gone while others are left. */
+  exampleRemoved?: StepRemoval;
   /** Everyone's pins on the step, in number order. */
   pins: ReviewPin[];
   /** Who published the version that outdated the answers (present when at least one answer is outdated); absent when unknown. */
@@ -296,7 +302,7 @@ export interface ChangeReviewProgress {
   segments: ProgressSegment[];
 }
 
-type Answered = { answers: readonly ChangeReviewAnswer[]; pins?: readonly ReviewPin[]; choices?: readonly unknown[]; removed?: StepRemoval };
+type Answered = { answers: readonly ChangeReviewAnswer[]; pins?: readonly ReviewPin[]; choices?: readonly { outdated?: boolean }[]; removed?: StepRemoval };
 
 /** The steps still in the review: removed ones are not counted, not shown in the menu and not asked about. */
 export const activeSteps = <T extends { removed?: StepRemoval }>(steps: readonly T[]): T[] => steps.filter((step) => step.removed === undefined);
@@ -305,11 +311,11 @@ export const activeSteps = <T extends { removed?: StepRemoval }>(steps: readonly
  * "Remarque" as soon as anyone left a remark (kept even when its artboard changed), "OK" when someone validated the current version and nobody left a remark, else "Non vu".
  * An OK on an older version of the artboard does not count. A choice on a choice step counts as an OK.
  */
-export const stepStatus = (answers: readonly ChangeReviewAnswer[], pins: readonly ReviewPin[] = [], choices: readonly unknown[] = []): ChangeReviewStatus =>
-  pins.length > 0 || answers.some((answer) => answer.kind === "remark") ? "remark" : choices.length > 0 || answers.some((answer) => !answer.outdated) ? "ok" : "unseen";
+export const stepStatus = (answers: readonly ChangeReviewAnswer[], pins: readonly ReviewPin[] = [], choices: readonly { outdated?: boolean }[] = []): ChangeReviewStatus =>
+  pins.length > 0 || answers.some((answer) => answer.kind === "remark") ? "remark" : choices.some((choice) => !choice.outdated) || answers.some((answer) => !answer.outdated) ? "ok" : "unseen";
 
 /** "Modifié depuis ta revue": the artboard was republished after answers and nobody answered its current version. */
-export const stepIsModified = ({ answers, pins = [] }: Answered): boolean => answers.length + pins.length > 0 && [...answers, ...pins].every((feedback) => feedback.outdated);
+export const stepIsModified = ({ answers, pins = [], choices = [] }: Answered): boolean => answers.length + pins.length + choices.length > 0 && [...answers, ...pins, ...choices].every((feedback) => feedback.outdated);
 
 /** "Vu": the step has a remark, a choice or an OK on the current version (opening a step without answering does not count). */
 export const stepIsSeen = ({ answers, pins, choices }: Answered): boolean => stepStatus(answers, pins, choices) !== "unseen";
@@ -358,11 +364,18 @@ export const openedMemberOf = (step: { artboard: string; others?: readonly { art
   return index < 0 ? undefined : index;
 };
 
-/** "B · Au-dessus du texte" for the choice the viewer made (else the first one), or undefined when nobody chose. */
-export const choiceText = (step: { variants?: readonly StepVariant[]; choices?: readonly { artboard: string; mine: boolean }[] }): string | undefined => {
-  const choice = step.choices?.find((entry) => entry.mine) ?? step.choices?.[0];
-  return choice && step.variants ? variantName(step.variants, choice.artboard) : undefined;
+/** The choices still counting on a choice step, as the menu and the recap say them: "B · Au-dessus du texte" for one, "B (toi), C (Victor)" when reviewers disagree. Undefined when nobody chose. */
+export const choiceText = (step: { variants?: readonly StepVariant[]; choices?: readonly { artboard: string; mine: boolean; outdated?: boolean; person?: Person }[] }): string | undefined => {
+  const current = (step.choices ?? []).filter((entry) => !entry.outdated);
+  if (current.length === 0 || !step.variants) return undefined;
+  if (current.length === 1) return variantName(step.variants, current[0]!.artboard);
+  const letter = (artboard: string) => variantName(step.variants!, artboard).split(" · ")[0]!;
+  return current.map((entry) => `${letter(entry.artboard)} (${entry.mine ? "toi" : entry.person?.name || entry.person?.email || "quelqu'un"})`).join(", ");
 };
+
+/** Whether a variant of a choice step is gone (deleted, or its page archived): it cannot be chosen. */
+export const variantRemoved = (step: { artboard: string; exampleRemoved?: StepRemoval; others?: readonly { artboard: string; removed?: StepRemoval }[] }, artboard: string): boolean =>
+  artboard === step.artboard ? step.exampleRemoved !== undefined : step.others?.find((other) => other.artboard === artboard)?.removed !== undefined;
 
 /** A group spanning several pages. */
 export const stepIsMultiPage = (step: { pageId: string; artboard: string; others?: readonly ArtboardRef[] }): boolean => new Set(stepArtboards(step).map((ref) => ref.pageId)).size > 1;
@@ -554,10 +567,12 @@ export function reviewResult({ requester, finishedBy, steps, threadIds = {} }: C
       stepId: step.id,
       label: step.label,
       number: step.number,
-      chosen: (step.choices ?? []).map((choice) => {
-        const index = step.variants!.findIndex((variant) => variant.artboard === choice.artboard);
-        return { by: nameOfAnswer(choice), letter: index < 0 ? "?" : variantLetter(index), variantLabel: step.variants![index]?.label ?? choice.artboard, artboard: choice.artboard };
-      }),
+      chosen: (step.choices ?? [])
+        .filter((choice) => !choice.outdated && step.variants!.some((variant) => variant.artboard === choice.artboard))
+        .map((choice) => {
+          const index = step.variants!.findIndex((variant) => variant.artboard === choice.artboard);
+          return { by: nameOfAnswer(choice), letter: variantLetter(index), variantLabel: step.variants![index]!.label, artboard: choice.artboard };
+        }),
     }));
   return {
     requester,
@@ -590,13 +605,15 @@ export function reviewResult({ requester, finishedBy, steps, threadIds = {} }: C
       step.answers
         .filter((answer) => answer.kind === "remark")
         .map((answer) => {
-          const where = step.members && memberOn(step.members, answer.on);
+          // On a choice step a remark belongs to the variant its author chose (none: to the step, claiming nothing of the other variants).
+          const kept = step.variants ? step.choices?.find((choice) => !choice.outdated && choice.person?.id === answer.person?.id)?.artboard : undefined;
+          const where = step.variants ? (kept ? step.members?.find((member) => member.artboard === kept) : undefined) : step.members && memberOn(step.members, answer.on);
           return {
             stepId: step.id,
             label: step.label,
             ...(numberOf.has(step.id) ? { number: numberOf.get(step.id)! } : {}),
             artboard: where?.artboard ?? step.artboard,
-            ...(where ? { onLabel: where.label, alsoOn: step.members!.filter((member) => member !== where).map((member) => member.label) } : {}),
+            ...(where ? { onLabel: where.label, ...(step.variants ? {} : { alsoOn: step.members!.filter((member) => member !== where).map((member) => member.label) }) } : {}),
             author: nameOfAnswer(answer),
             text: answer.text ?? "",
             alsoValidatedBy: step.answers.filter((other) => other.kind === "ok" && !other.outdated).map(nameOfAnswer),
@@ -609,7 +626,7 @@ export function reviewResult({ requester, finishedBy, steps, threadIds = {} }: C
     ),
     notSeen: numbered
       .filter((step) => !stepIsSeen(step))
-      .map((step) => ({ stepId: step.id, label: step.label, number: step.number, ...(step.answers.length > 0 ? { modifiedAfterOk: true } : {}) })),
+      .map((step) => ({ stepId: step.id, label: step.label, number: step.number, ...(step.answers.length > 0 || (step.choices?.length ?? 0) > 0 ? { modifiedAfterOk: true } : {}) })),
     ...(choiceSteps.length > 0 ? { choices: choiceSteps } : {}),
   };
 }

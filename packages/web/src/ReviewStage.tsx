@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { openedArtboard, openedMemberOf, stepIsCanvasOnly, stepIsChoice, stepIsGroup, variantLetter, versionPreviewPath, type ChangeReview, type ChangeReviewMember, type ChangeReviewStep } from "@redline/shared";
+import { openedArtboard, openedMemberOf, stepIsCanvasOnly, stepIsChoice, stepIsGroup, variantLetter, variantRemoved, versionPreviewPath, type ChangeReview, type ChangeReviewMember, type ChangeReviewStep } from "@redline/shared";
 import { ArtboardIframe, useArtboardOrigin } from "./artboardCapability.js";
 import { useFitHeight } from "./useFitHeight.js";
 import { PlayFrame } from "./PlayFrame.js";
@@ -244,7 +244,7 @@ function VariantTabs({ example, openedMember, onOpenMember }: { example: ChangeR
             type="button"
             role="tab"
             aria-selected={variant.artboard === shown}
-            className={cx(styles.segButton, styles.variantTab, variant.artboard === shown && styles.segButtonOn)}
+            className={cx(styles.segButton, styles.variantTab, variant.artboard === shown && styles.segButtonOn, variantRemoved(example, variant.artboard) && styles.variantGone)}
             onClick={() => onOpenMember(openedMemberOf(example, variant.artboard))}
           >
             {variantLetter(index)} · {variant.label}

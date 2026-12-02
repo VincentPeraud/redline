@@ -208,3 +208,76 @@ describe("fetching a choice step", () => {
     expect(answer).toMatch(/Not seen \(1\):\n1\. "Decisions block"/);
   });
 });
+
+const republish = (pageId: string, files: Record<string, string>) => send("POST", `/api/pages/${pageId}/versions`, { files, message: "again", origin: "terminal" });
+
+describe("a choice that no longer counts", () => {
+  it("is outdated when the chosen artboard is republished, and is not given to Claude", async () => {
+    const { terminal, page, reviewId, stepId } = await startChoice();
+    await send("PUT", choicePath(reviewId, stepId), { artboard: "b.html" });
+
+    await republish(page.id, { ...FILES, "b.html": "<!doctype html><h1>b v2</h1>" });
+
+    expect((await reviewOf(reviewId)).steps[0]!.choices).toMatchObject([{ artboard: "b.html", outdated: true }]);
+    expect(await terminal.call("review_feedback", { reviewId })).toMatch(/0 \/ 1 steps seen/);
+    await send("PUT", choicePath(reviewId, stepId), { artboard: "b.html" });
+    expect((await reviewOf(reviewId)).steps[0]!.choices[0]).not.toHaveProperty("outdated");
+  });
+
+  it("is outdated when the step's question changes, and not when only another artboard is republished", async () => {
+    const { terminal, page, reviewId, stepId } = await startChoice();
+    await send("PUT", choicePath(reviewId, stepId), { artboard: "b.html" });
+    await republish(page.id, { ...FILES, "c.html": "<!doctype html><h1>c v2</h1>" });
+    expect((await reviewOf(reviewId)).steps[0]!.choices[0]).not.toHaveProperty("outdated");
+
+    await terminal.call("request_review", { steps: [{ pageId: page.id, title: "Decisions block", variants: variants("a.html", "b.html", "c.html"), ...texts, question: "Which one, again?" }] });
+
+    expect((await reviewOf(reviewId)).steps[0]!.choices).toMatchObject([{ artboard: "b.html", outdated: true }]);
+  });
+
+  it("refuses to choose a variant that was deleted, and says so on the view", async () => {
+    const { page, reviewId, stepId } = await startChoice();
+    const { "c.html": _gone, ...without } = FILES;
+    await republish(page.id, { ...without, "manifest.json": JSON.stringify({ artboards: NAMES.filter((name) => name !== "c.html").map((file, index) => ({ file, title: file, x: index * 1300, y: 0, width: 1200, height: 800 })) }) });
+
+    expect((await send("PUT", choicePath(reviewId, stepId), { artboard: "c.html" })).status).toBe(409);
+    expect((await send("PUT", choicePath(reviewId, stepId), { artboard: "b.html" })).status).toBe(200);
+    expect((await reviewOf(reviewId)).steps[0]!.others).toMatchObject([{ artboard: "b.html" }, { artboard: "c.html", removed: "deleted" }]);
+  });
+});
+
+describe("other rules of a choice step", () => {
+  it("refuses clear-and-validate on a choice step and a choice removal on a step without variants", async () => {
+    const { terminal, page, reviewId, stepId } = await startChoice();
+    await terminal.call("request_review", { steps: [{ pageId: page.id, artboard: "e.html", ...texts }] });
+    const single = (await reviewOf(reviewId)).steps.find((step) => !step.variants)!;
+
+    expect((await send("POST", `/api/change-reviews/${reviewId}/steps/${stepId}/clear-and-validate`)).status).toBe(409);
+    expect((await send("DELETE", choicePath(reviewId, single.id))).status).toBe(409);
+  });
+
+  it("accepts a page-wide tweak on every variant and refuses one scoped to a single artboard", async () => {
+    seam = await startSeam2(new FakeEngine(() => []));
+    const files = { ...FILES, "manifest.json": JSON.stringify({ ...JSON.parse(FILES["manifest.json"]), tweaks: [{ id: "dense", type: "toggle", label: "Dense" }, { id: "state", type: "choice", label: "State", options: ["idle", "ready"], artboard: "a.html" }] }) };
+    const page = await seam.createPage(files, "Tweaked");
+    const terminal = await openTerminal(seam, stops, "MacBook-Pro");
+
+    const scoped = await terminal.call("request_review", { steps: [{ pageId: page.id, variants: variants("a.html", "b.html"), tweaks: { state: "ready" }, ...texts }] });
+    const wide = await terminal.call("request_review", { steps: [{ pageId: page.id, variants: variants("a.html", "b.html"), tweaks: { dense: true }, ...texts }] });
+
+    expect(scoped).toMatch(/no tweak "state"/);
+    expect(wide).toMatch(/Review declared/);
+  });
+
+  it("reports a remark on the variant its author chose, without a list of the other variants", async () => {
+    const { terminal, reviewId, stepId } = await startChoice();
+    await send("PUT", choicePath(reviewId, stepId), { artboard: "c.html" });
+    await send("PUT", `/api/change-reviews/${reviewId}/steps/${stepId}/remark`, { text: "C, but narrower" });
+    await send("POST", `/api/change-reviews/${reviewId}/finish`);
+
+    const answer = await terminal.call("review_feedback", { reviewId });
+
+    expect(answer).toMatch(/remarque générale sur "[^"]*C[^"]*"/);
+    expect(answer).not.toContain("Le même changement concerne aussi");
+  });
+});

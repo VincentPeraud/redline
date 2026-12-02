@@ -153,3 +153,24 @@ it("shows the choice read-only once the review is finished", async () => {
   for (let index = 0; index < 3; index += 1) expect(await options.nth(index).isDisabled()).toBe(true);
   await tab.close();
 }, 60_000);
+
+it("keeps the tab of a deleted variant openable but its choice button disabled", async () => {
+  const { reviewId } = await declareReview();
+  const pageId = (await reviewOf(reviewId)).steps[0]!.pageId;
+  const { "c.html": _gone, ...without } = FILES;
+  await fetch(`${seam.server.url}/api/pages/${pageId}/versions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ files: { ...without, "manifest.json": JSON.stringify({ artboards: NAMES.filter((name) => name !== "c.html").map((file, index) => ({ file, title: file, x: index * 1300, y: 0, width: 1200, height: 800 })) }) }, message: "Drop C", origin: "terminal" }),
+  });
+  const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+
+  await tab.goto(`${seam.server.url}/#/reviews/${reviewId}/steps/1`);
+
+  const options = tab.getByTestId("review-choice").getByRole("button");
+  await expect.poll(() => options.nth(2).isDisabled()).toBe(true);
+  expect(await options.nth(1).isDisabled()).toBe(false);
+  await tab.getByRole("tab", { name: /^C ·/ }).click();
+  await expect.poll(() => tab.textContent("body")).toContain("Cet artboard n'existe plus");
+  await tab.close();
+}, 60_000);

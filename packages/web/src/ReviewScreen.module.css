@@ -2430,8 +2430,17 @@ a.button:hover {
   overflow: hidden;
 }
 
+/* The tags join the flow under the tabs, so wrapped tabs are never covered. */
 .stageChoice .tag {
-  top: 64px;
+  position: static;
+  flex: 0 0 auto;
+  align-self: center;
+  transform: none;
+}
+
+/* A variant that is gone stays on its tab (it says so on the stage) but reads as unavailable. */
+.variantGone {
+  opacity: 0.5;
 }
 
 .variantTabs {
