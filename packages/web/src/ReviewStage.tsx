@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { stepIsCanvasOnly, stepIsGroup, versionPreviewPath, type ChangeReview, type ChangeReviewMember, type ChangeReviewStep } from "@redline/shared";
+import { openedArtboard, openedMemberOf, stepIsCanvasOnly, stepIsChoice, stepIsGroup, variantLetter, variantRemoved, versionPreviewPath, type ChangeReview, type ChangeReviewMember, type ChangeReviewStep } from "@redline/shared";
 import { ArtboardIframe, useArtboardOrigin } from "./artboardCapability.js";
 import { useFitHeight } from "./useFitHeight.js";
 import { PlayFrame } from "./PlayFrame.js";
@@ -148,7 +148,10 @@ export function ReviewStage({
   const hasCanvas = hasCanvasView(example);
   const viewsStrip = hasCanvas && !stepIsGroup(example) && example.artboardEntry !== undefined;
   return (
-    <main className={cx(styles.stage, stepIsGroup(example) && styles.stageGroup, viewsStrip && styles.stageMixed, scrolling && styles.stageScroll)}>
+    <main className={cx(styles.stage, stepIsGroup(example) && styles.stageGroup, stepIsChoice(example) && styles.stageChoice, viewsStrip && styles.stageMixed, scrolling && styles.stageScroll)}>
+      {stepIsChoice(example) ? (
+        <div className={styles.variantHead}>
+          <VariantTabs example={example} openedMember={openedMember} onOpenMember={onOpenMember} />
       {canvasOnly && (
         <span data-testid="review-canvas-tag" className={styles.tag}>
           Canevas de la page · {step.pageTitle}
@@ -163,6 +166,26 @@ export function ReviewStage({
         <span data-testid="review-modified-tag" className={styles.tag}>
           Nouvelle version{step.modifiedBy ? ` de ${step.modifiedBy}` : ""} depuis ta revue{step.modifiedAt ? ` · ${relativeTime(step.modifiedAt)}` : ""}
         </span>
+      )}
+        </div>
+      ) : (
+        <>
+      {canvasOnly && (
+        <span data-testid="review-canvas-tag" className={styles.tag}>
+          Canevas de la page · {step.pageTitle}
+        </span>
+      )}
+      {controls.showBefore && step.baselineAt && (
+        <span data-testid="review-before-tag" className={styles.tag}>
+          Avant · version du {formatWhen(step.baselineAt)}, avant la série
+        </span>
+      )}
+      {modified && !controls.showBefore && (
+        <span data-testid="review-modified-tag" className={styles.tag}>
+          Nouvelle version{step.modifiedBy ? ` de ${step.modifiedBy}` : ""} depuis ta revue{step.modifiedAt ? ` · ${relativeTime(step.modifiedAt)}` : ""}
+        </span>
+      )}
+        </>
       )}
       <div className={styles.shotBody}>
       <div ref={stage} className={cx(styles.shotArea, scrolling && styles.shotAreaScroll, !scrolling && !phone && styles.shotAreaHinted)} tabIndex={scrolling ? 0 : undefined} aria-label={scrolling ? "Artboard, fais défiler pour tout voir" : undefined}>
@@ -215,6 +238,7 @@ export function ReviewStage({
         </ReviewZoomBar>
       )}
       </div>
+      {stepIsChoice(example) && !phone && <p className={styles.variantKeys}>Touches {example.variants!.map((_, index) => <kbd key={index}>{index + 1}</kbd>)} pour basculer</p>}
       {viewsStrip && origin && <ViewsStrip example={example} origin={origin} canvasShown={canvasShown} onShowCanvas={onShowCanvas} />}
       {stepIsGroup(example) && <GroupThumbnails example={example} origin={origin} openedMember={openedMember} onOpenMember={onOpenMember} canvas={hasCanvas ? { shown: canvasShown, onShow: onShowCanvas } : undefined} />}
       {controls.tweaksOpen && controls.tweaks.length > 0 && (
@@ -227,6 +251,29 @@ export function ReviewStage({
         </aside>
       )}
     </main>
+  );
+}
+
+/** The variants of a choice step as tabs above the artboard: A, B... in declaration order; one is on screen at a time. */
+function VariantTabs({ example, openedMember, onOpenMember }: { example: ChangeReviewStep; openedMember: number | undefined; onOpenMember: (member: number | undefined) => void }) {
+  const shown = openedArtboard(example, openedMember);
+  return (
+    <div className={styles.variantTabs}>
+      <div role="tablist" aria-label="Variantes" className={cx(styles.seg, styles.variantSeg)}>
+        {example.variants!.map((variant, index) => (
+          <button
+            key={variant.artboard}
+            type="button"
+            role="tab"
+            aria-selected={variant.artboard === shown}
+            className={cx(styles.segButton, styles.variantTab, variant.artboard === shown && styles.segButtonOn, variantRemoved(example, variant.artboard) && styles.variantGone)}
+            onClick={() => onOpenMember(openedMemberOf(example, variant.artboard))}
+          >
+            {variantLetter(index)} · {variant.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

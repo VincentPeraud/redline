@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { activeSteps, progressOf, renderingKey, stepIsCanvasOnly, stepIsGroup, stepIsModified, stepLabel, stepStatus, type ChangeReview, type ChangeReviewStep, type ReviewPin, type TweakValues } from "@redline/shared";
+import { activeSteps, progressOf, renderingKey, stepIsCanvasOnly, stepIsChoice, stepIsGroup, stepIsModified, stepLabel, stepStatus, variantLetter, variantName, variantRemoved, type ChangeReview, type ChangeReviewStep, type ReviewPin, type TweakValues } from "@redline/shared";
 import { type StepControls } from "./useReviewControls.js";
 import { usePhone } from "./usePhone.js";
 import { cx } from "./ui/index.js";
@@ -31,6 +31,20 @@ function Progress({ review, index }: { review: ChangeReview; index: number }) {
   );
 }
 
+/** The variants of a choice step as buttons, one per variant: the one the viewer keeps is highlighted, a click on it again takes the choice back. */
+function ChoiceOptions({ step, own, finished, onChoose }: { step: ChangeReviewStep; own: string | undefined; finished: boolean; onChoose: (artboard: string) => void }) {
+  return (
+    <div role="group" aria-label="Variantes" data-testid="review-choice" className={styles.choiceList}>
+      {step.variants!.map((variant, index) => (
+        <button key={variant.artboard} type="button" aria-pressed={own === variant.artboard} disabled={finished || variantRemoved(step, variant.artboard)} className={cx(styles.choiceOption, own === variant.artboard && styles.choiceOptionOn)} onClick={() => onChoose(variant.artboard)}>
+          <span className={styles.choiceLetter}>{variantLetter(index)}</span>
+          {variant.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 type RemarkProps = { reviewPath: string; onReview: (review: ChangeReview) => void; onReload: () => void; onUnsaved: (unsaved: boolean) => void; onPinUnsaved: (unsaved: boolean) => void };
 
 export function StepView({
@@ -44,6 +58,7 @@ export function StepView({
   failed,
   onGo,
   onOk,
+  onChoose,
   onClearAndValidate,
   onCancel,
   onReopen,
@@ -60,6 +75,8 @@ export function StepView({
   failed: boolean;
   onGo: (view: View) => void;
   onOk: () => void;
+  /** Keeps a variant of a choice step (or takes the choice back when it is the one already kept). */
+  onChoose: (artboard: string) => void;
   onClearAndValidate: () => void;
   onCancel: () => void;
   onReopen: () => void;
@@ -68,7 +85,10 @@ export function StepView({
   const step = review.steps[index]!;
   const own = step.answers.find((answer) => answer.mine);
   const others = step.answers.filter((answer) => !answer.mine);
-  const status = stepStatus(step.answers, step.pins);
+  const status = stepStatus(step.answers, step.pins, step.choices);
+  const choice = stepIsChoice(step);
+  const ownChoice = step.choices.find((entry) => entry.mine && !entry.outdated)?.artboard;
+  const theirChoices = step.choices.filter((entry) => !entry.mine && !entry.outdated);
   const finished = review.state !== "open";
   const [keptUnsaved, setKeptUnsaved] = useState(false);
   const phone = usePhone();
@@ -106,7 +126,7 @@ export function StepView({
   const changedNames = (step.others ?? []).filter((member) => member.modified).map((member) => `${member.pageTitle} · ${member.artboardTitle}`);
   const exampleChanged = step.modifiedAt !== undefined ? [`${step.pageTitle} · ${step.artboardTitle}`] : [];
   const changedSince = [...exampleChanged, ...changedNames];
-  const chipText = finished ? "Lecture seule" : modified ? "Modifié depuis ta revue" : status === "ok" ? "✓ OK" : STEP_STATE[status].label;
+  const chipText = finished ? "Lecture seule" : modified ? "Modifié depuis ta revue" : status === "ok" ? (choice ? "✓ Choisi" : "✓ OK") : STEP_STATE[status].label;
   const chipClass = cx(styles.chip, !finished && !modified && status === "ok" && styles.chipOk, !finished && !modified && status === "remark" && styles.chipRemark, !finished && modified && styles.chipChanged);
   const remarkEditor = (
     <RemarkEditor
@@ -114,7 +134,8 @@ export function StepView({
       own={own}
       finished={finished}
       onKeptUnsaved={setKeptUnsaved}
-      placeholder={stepIsCanvasOnly(step) ? "Ce qui ne va pas sur cette partie de la page" : undefined}
+      placeholder={stepIsCanvasOnly(step) ? "Ce qui ne va pas sur cette partie de la page" : choice ? CHOICE_REMARK_PLACEHOLDER : undefined}
+      label={choice ? "Remarque (facultative)" : undefined}
       placement={group ? { shown: { pageId: shown.pageId, artboard: shown.artboard }, example: { pageId: step.pageId, artboard: step.artboard }, titleOf: (ref) => titleOfArtboard(step, ref) } : undefined}
       phone={phone ? { open: remarkOpen, onClose: () => setRemarkOpen(false) } : undefined}
       {...remarkProps}
@@ -127,9 +148,17 @@ export function StepView({
   );
   const failedLine = failed && <span className={cx(styles.hint, styles.error)}>Pas enregistré : Redline ne répond pas.</span>;
   // On a phone the other members' pins are read on the artboard (a line each in the sheet), not listed in the details.
-  const othersSection = others.length + (phone ? 0 : pins.theirs.length) > 0 && (
+  const othersSection = others.length + theirChoices.length + (phone ? 0 : pins.theirs.length) > 0 && (
     <section className={styles.section}>
       <h3>Les autres</h3>
+      {theirChoices.map((entry) => (
+        <div key={entry.id} className={styles.other}>
+          <PersonDot person={entry.person} />
+          <span className={styles.otherText}>
+            <strong>{personName(entry.person)}</strong> · Choix : {variantName(step.variants!, entry.artboard)}
+          </span>
+        </div>
+      ))}
       {others.map((answer) => (
         <div key={answer.id} className={styles.other}>
           <PersonDot person={answer.person} />
@@ -186,10 +215,12 @@ export function StepView({
                 <span className={styles.sheetName}>{stepLabel(step)}</span>
                 <span className={styles.chips}>
                   {group && <span className={styles.chip}>Groupé</span>}
+                  {choice && <span className={styles.chip}>Choix</span>}
                   <span className={chipClass}>{chipText}</span>
                 </span>
               </div>
               <p className={styles.sheetQuestion}>{step.question}</p>
+              {choice && <ChoiceOptions step={step} own={ownChoice} finished={finished} onChoose={onChoose} />}
               <button type="button" className={styles.more} aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
                 Ce qui a changé et quoi regarder
               </button>
@@ -224,7 +255,11 @@ export function StepView({
                 </button>
               </div>
               <div className={styles.row}>
-                {own?.outdated || feedbackOutdated ? (
+                {choice ? (
+                  <button type="button" className={cx(styles.panelButton, styles.light)} onClick={() => onGo(next ?? "recap")}>
+                    Étape suivante
+                  </button>
+                ) : own?.outdated || feedbackOutdated ? (
                   <button type="button" className={cx(styles.panelButton, styles.accent)} onClick={hasFeedback ? onClearAndValidate : onOk}>
                     {pins.mine.length > 0 ? "Effacer mes retours et valider" : ownRemark ? "Effacer ma remarque et valider" : group ? `Revoir et valider les ${size}` : "Revoir et valider"}
                   </button>
@@ -262,12 +297,13 @@ export function StepView({
         <div className={styles.panelScroll}>
           <Progress review={review} index={index} />
           <div>
-            <div className={cx(styles.kicker, group && styles.kickerGroup)}>
+            <div className={cx(styles.kicker, (group || choice) && styles.kickerGroup)}>
               <span>
-                {group ? `${counted(pageCount, "page", "pages")} · ${size} artboards` : stepIsCanvasOnly(step) ? `Page ${step.pageTitle} · canevas` : hasCanvasView(step) ? `Page ${step.pageTitle} · artboard et canevas` : `Page ${step.pageTitle} · étape ${stepNumber(review, index)} / ${activeSteps(review.steps).length}`}
+                {choice ? `Page ${step.pageTitle} · ${step.variants!.length} variantes` : group ? `${counted(pageCount, "page", "pages")} · ${size} artboards` : stepIsCanvasOnly(step) ? `Page ${step.pageTitle} · canevas` : hasCanvasView(step) ? `Page ${step.pageTitle} · artboard et canevas` : `Page ${step.pageTitle} · étape ${stepNumber(review, index)} / ${activeSteps(review.steps).length}`}
               </span>
               <span className={styles.chips}>
                 {group && <span className={styles.chip}>Groupé</span>}
+                {choice && <span className={styles.chip}>Choix</span>}
                 <span className={chipClass}>{chipText}</span>
               </span>
             </div>
@@ -291,7 +327,9 @@ export function StepView({
           </section>
           <div className={styles.question}>
             <p>{step.question}</p>
-            {!finished && (
+            {choice && <ChoiceOptions step={step} own={ownChoice} finished={finished} onChoose={onChoose} />}
+            {choice && !finished && <div className={styles.row}>{pinButton}</div>}
+            {!choice && !finished && (
               <div className={styles.row}>
                 {hasFeedback && feedbackOutdated ? (
                   <button type="button" className={cx(styles.panelButton, styles.accent)} onClick={onClearAndValidate}>
@@ -340,7 +378,7 @@ export function StepView({
               )}
             </div>
           )}
-          <RemarkEditor placeholder={stepIsCanvasOnly(step) ? "Ce qui ne va pas sur cette partie de la page" : undefined} stepId={step.id} own={own} finished={finished} onKeptUnsaved={setKeptUnsaved} placement={group ? { shown: { pageId: shown.pageId, artboard: shown.artboard }, example: { pageId: step.pageId, artboard: step.artboard }, titleOf: (ref) => titleOfArtboard(step, ref) } : undefined} {...remarkProps} />
+          <RemarkEditor placeholder={stepIsCanvasOnly(step) ? "Ce qui ne va pas sur cette partie de la page" : choice ? CHOICE_REMARK_PLACEHOLDER : undefined} label={choice ? "Remarque (facultative)" : undefined} stepId={step.id} own={own} finished={finished} onKeptUnsaved={setKeptUnsaved} placement={group ? { shown: { pageId: shown.pageId, artboard: shown.artboard }, example: { pageId: step.pageId, artboard: step.artboard }, titleOf: (ref) => titleOfArtboard(step, ref) } : undefined} {...remarkProps} />
         </div>
         <div className={styles.panelFoot}>
           <button type="button" className={styles.panelButton} disabled={neighbour(review, index, -1) === undefined} onClick={() => onGo(neighbour(review, index, -1)!)}>
@@ -354,6 +392,8 @@ export function StepView({
     </div>
   );
 }
+
+const CHOICE_REMARK_PLACEHOLDER = "Par exemple : B, mais avec le titre de A";
 
 /** The values Claude set for the step, named by their tweak labels: "État : sommaire, Dense : oui". */
 function stateShown(step: ChangeReviewStep, tweaks: StepControls["tweaks"]): string {

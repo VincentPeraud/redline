@@ -17,6 +17,9 @@ import {
   type ArtboardRef,
   type ChangeReviewCanvas,
   type ChangeReviewStepDeclaration,
+  type ChangeReviewChoice,
+  MAX_VARIANTS,
+  MIN_VARIANTS,
   type ManifestElement,
   nextReviewState,
   orderSteps,
@@ -74,6 +77,8 @@ const MAX_CANVAS_ELEMENTS = 10;
 /** Artboards in one review (its steps and the others of its groups together): a declaration is checked artboard by artboard. */
 const MAX_ARTBOARDS = 500;
 const MAX_STEP_TEXT_LENGTH = 4_000;
+/** The label of a variant is read on a tab and a button: short. */
+const MAX_VARIANT_LABEL_LENGTH = 60;
 /** Pins one member leaves on one step, and the sizes of what a pin carries from the artboard (they end up in the feedback given to Claude). */
 const MAX_PINS_PER_MEMBER_AND_STEP = 50;
 const MAX_SELECTOR_LENGTH = 500;
@@ -256,6 +261,7 @@ const viewerPersonId = (viewer: Viewer): string | undefined => (viewer.kind === 
 function viewOf(store: Store, review: StoredReview, viewer: Viewer): ChangeReview {
   const answers = store.changeReviews.answers(review.id);
   const storedPins = store.changeReviews.pins(review.id);
+  const storedChoices = store.changeReviews.choices(review.id);
   const own = viewerPersonId(viewer) ?? "";
   const recordsOf = recordsReader(store);
   const manifests = new Map<string, Manifest>();
@@ -293,6 +299,16 @@ function viewOf(store: Store, review: StoredReview, viewer: Viewer): ChangeRevie
         republished.example ||= changed.example;
         for (const key of changed.others) republished.others.add(key);
         return { id: answer.id, kind: answer.kind, ...(answer.text !== undefined ? { text: answer.text } : {}), ...(person ? { person } : {}), at: answer.at, mine: (answer.personId ?? "") === own, ...(outdated ? { outdated } : {}), ...(answer.on ? { on: answer.on } : {}) };
+      });
+    // A choice on an artboard that is not a variant any more is not shown; one whose artboard was republished since, or whose step's texts changed, is outdated.
+    const stepChoices = storedChoices
+      .filter((choice) => choice.stepId === step.id && step.variants?.some((variant) => variant.artboard === choice.artboard))
+      .map((choice): ChangeReviewChoice => {
+        const person = store.getPerson(choice.personId);
+        const target = storedArtboards(step).find((ref) => ref.artboard === choice.artboard)!;
+        const seenVersion = currentArtboardVersion(recordsOf(target.pageId), choice.artboard)?.id;
+        const outdated = choice.stale === true || (choice.artboardVersion !== undefined && seenVersion !== undefined && choice.artboardVersion !== seenVersion);
+        return { id: choice.id, artboard: choice.artboard, ...(outdated ? { outdated: true } : {}), ...(person ? { person } : {}), at: choice.at, mine: (choice.personId ?? "") === own };
       });
     const stepPins = storedPins
       .filter((pin) => pin.stepId === step.id)
@@ -333,12 +349,15 @@ function viewOf(store: Store, review: StoredReview, viewer: Viewer): ChangeRevie
       ...(canvas ? { canvas } : {}),
       ...(removed ? { removed } : {}),
       ...(step.others
-        ? { others: currentOthers.map(({ member, current: version }, index) => ({ pageId: member.pageId, artboard: member.artboard, ...describe(member, member.baseline, removals[index + 1]), ...(republished.others.has(artboardKey(member)) ? { modified: true, ...modifiedFields(version) } : {}) })) }
+        ? { others: currentOthers.map(({ member, current: version }, index) => ({ pageId: member.pageId, artboard: member.artboard, ...describe(member, member.baseline, removals[index + 1]), ...(step.variants && removals[index + 1] ? { removed: removals[index + 1] } : {}), ...(republished.others.has(artboardKey(member)) ? { modified: true, ...modifiedFields(version) } : {}) })) }
         : {}),
       ...(step.tweaks ? { tweaks: step.tweaks } : {}),
       ...(step.mobile ? { mobile: true } : {}),
       ...(step.targets ? { targets: step.targets } : {}),
+      ...(step.variants ? { variants: step.variants } : {}),
+      ...(step.variants && removals[0] && !removed ? { exampleRemoved: removals[0] } : {}),
       answers: stepAnswers,
+      choices: stepChoices,
       pins: stepPins,
       ...(republished.example ? modifiedFields(current) : {}),
     };
@@ -418,9 +437,11 @@ export function declareChangeReview({ store, access, terminalSessions }: Pick<Re
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > MAX_STEPS) return { status: 400, error: `steps must be a list of 1 to ${MAX_STEPS} steps` };
   // A step with no artboard points at canvas elements alone.
   const valid = steps.every((step: Partial<ChangeReviewStepDeclaration> | null) =>
-    [step?.pageId, step?.changed, step?.lookAt, step?.question, ...(step?.artboard === undefined && step?.canvasElements !== undefined ? [] : [step?.artboard])].every((value) => requiredString(value) && value.length <= MAX_STEP_TEXT_LENGTH),
+    [step?.pageId, step?.changed, step?.lookAt, step?.question, ...(step?.artboard === undefined && (step?.canvasElements !== undefined || step?.variants !== undefined) ? [] : [step?.artboard])].every((value) => requiredString(value) && value.length <= MAX_STEP_TEXT_LENGTH),
   );
-  if (!valid) return { status: 400, error: "each step needs pageId, changed, lookAt, question and an artboard (or canvasElements when it points at the canvas only)" };
+  if (!valid) return { status: 400, error: "each step needs pageId, changed, lookAt, question and an artboard (or canvasElements when it points at the canvas only, or variants for a choice)" };
+  const variantsError = variantsDeclarationError(steps);
+  if (variantsError) return { status: 400, error: variantsError };
   const canvasShape = steps.every(
     (step: Partial<ChangeReviewStepDeclaration>) =>
       step.canvasElements === undefined ||
@@ -438,6 +459,8 @@ export function declareChangeReview({ store, access, terminalSessions }: Pick<Re
   const targets = steps.every((step: Partial<ChangeReviewStepInput>) => step.targets === undefined || (Array.isArray(step.targets) && step.targets.length > 0 && step.targets.length <= MAX_TARGETS && step.targets.every((target) => requiredString(target) && target.trim() !== "" && target.length <= MAX_STEP_TEXT_LENGTH && !SEVERAL_LINES.test(target))));
   if (!targets) return { status: 400, error: `a step's targets must be a list of 1 to ${MAX_TARGETS} CSS selectors (the elements to frame), each on one line` };
   const declared = steps.map((step): ChangeReviewStepInput => {
+    // A choice step is stored as its first variant with the others beside it: they are followed, removed and archived like the artboards of a group.
+    if (step.variants) return { ...step, artboard: step.variants[0]!.artboard, others: step.variants.slice(1).map(({ artboard }) => ({ pageId: step.pageId, artboard })), variants: step.variants.map(({ artboard, label }) => ({ artboard, label })) };
     const whole = { ...step, artboard: step.artboard ?? "" };
     return step.others ? { ...whole, others: step.others.map(({ pageId, artboard }) => ({ pageId, artboard })) } : whole;
   });
@@ -485,7 +508,8 @@ export function declareChangeReview({ store, access, terminalSessions }: Pick<Re
   if (unknownVersions.length > 0) return { status: 400, error: `Unknown baseline versions (use a version id of the page, as given by publish_page), fix the declaration: ${unknownVersions.join("; ")}.` };
 
   const tweakErrors = declared.flatMap((step) => {
-    const available = manifestOf(store, step.pageId).tweaks.filter((tweak) => tweak.artboard === undefined || tweak.artboard === step.artboard);
+    // On a choice step the values apply to every variant: only the page's own tweaks do (one scoped to an artboard would exist for a single variant).
+    const available = manifestOf(store, step.pageId).tweaks.filter((tweak) => tweak.artboard === undefined || (!step.variants && tweak.artboard === step.artboard));
     return Object.entries(step.tweaks ?? {}).flatMap(([id, value]) => {
       const tweak = available.find((candidate) => candidate.id === id);
       if (!tweak) return [`${describe(step)}: no tweak "${id}" (available: ${available.map((candidate) => candidate.id).join(", ") || "none"})`];
@@ -530,6 +554,22 @@ export function declareChangeReview({ store, access, terminalSessions }: Pick<Re
   const review = store.changeReviews.create(projectId, { ...requester, ...(label ? { label } : {}) }, orderOf(withBaselines));
   announceReviewChange(store, review.id);
   return { id: review.id, merged: false, stepCount: declared.length, ...(unfetched ? { warning: "your previous review is finished but was not fetched" } : {}) };
+}
+
+/** Why the `variants` of the declared steps are refused, if they are: a choice has 2 to 4 distinct artboards with a label, and nothing else to point at. */
+function variantsDeclarationError(steps: readonly Partial<ChangeReviewStepDeclaration>[]): string | undefined {
+  for (const step of steps) {
+    if (step.variants === undefined) continue;
+    const name = `Step "${step.title ?? step.question}"`;
+    if (step.artboard !== undefined || step.others !== undefined || step.canvasElements !== undefined) return `${name}: variants cannot be mixed with artboard, others or canvasElements. Declare either the variants of a choice, or one artboard (or a group).`;
+    const { variants } = step;
+    if (!Array.isArray(variants) || variants.length < MIN_VARIANTS || variants.length > MAX_VARIANTS) return `${name}: a choice needs ${MIN_VARIANTS} to ${MAX_VARIANTS} variants (${Array.isArray(variants) ? variants.length : 0} given). For a single artboard, pass artboard instead.`;
+    const bad = variants.find((variant) => !requiredString(variant?.artboard) || !requiredString(variant?.label) || variant.label.trim() === "" || variant.label.length > MAX_VARIANT_LABEL_LENGTH || SEVERAL_LINES.test(variant.label));
+    if (bad !== undefined) return `${name}: each variant needs an artboard and a short label of one line (at most ${MAX_VARIANT_LABEL_LENGTH} characters, for example "Au-dessus du texte").`;
+    const repeated = variants.filter((variant, index) => variants.findIndex((other) => other.artboard === variant.artboard) !== index).map((variant) => variant.artboard);
+    if (repeated.length > 0) return `${name}: each variant must be a different artboard, ${[...new Set(repeated)].join(", ")} is listed twice.`;
+  }
+  return undefined;
 }
 
 const folderNameOf = (review: StoredReview): string => reviewPlace({ folder: review.folder, label: review.label });
@@ -603,6 +643,7 @@ function fetchReview(ctx: ReviewContext, viewer: Viewer, sessionId: string, revi
       label: stepLabel(step),
       artboard: step.artboard,
       ...(step.others ? { members: membersOf(step) } : {}),
+      ...(step.variants ? { variants: step.variants, choices: step.choices } : {}),
       answers: step.answers,
       pins: step.pins,
       ...(step.removed ? { removed: step.removed } : {}),
@@ -660,8 +701,10 @@ function openRemarkThreads(store: Store, view: ChangeReview, label: SessionLabel
     for (const answer of step.answers.filter((a) => a.kind === "remark")) {
       // A group remark goes on the artboard it was written on and cites the others of the group.
       const members = step.others ? membersOf(step) : undefined;
+      // On a choice step the remark goes on the variant its author kept (the others are to be removed), else on the one it was written on.
+      const kept = step.variants && step.choices.find((choice) => choice.person?.id === answer.person?.id)?.artboard;
       // When the artboard it was written on is gone (or its page archived), the thread opens on the first artboard of the group that is left.
-      const written = members && memberOn(members, answer.on);
+      const written = members && ((kept ? members.find((member) => member.artboard === kept) : undefined) ?? memberOn(members, answer.on));
       const where = members
         ? [written!, ...members].find((member) => store.hasArtboard(member.pageId, member.artboard) && !store.getPage(member.pageId)?.archivedAt)
         : stepIsCanvasOnly(step) || (store.hasArtboard(step.pageId, step.artboard) && !store.getPage(step.pageId)?.archivedAt)
@@ -679,7 +722,7 @@ function openRemarkThreads(store: Store, view: ChangeReview, label: SessionLabel
         continue;
       }
       const pageId = where?.pageId ?? step.pageId;
-      const cited = members && where ? `\n\nRemarque sur le groupe « ${stepLabel(step)} » : le même changement concerne aussi ${members.filter((member) => member !== where).map((member) => member.label).join(", ")}.` : "";
+      const cited = members && where && !step.variants ? `\n\nRemarque sur le groupe « ${stepLabel(step)} » : le même changement concerne aussi ${members.filter((member) => member !== where).map((member) => member.label).join(", ")}.` : "";
       const thread = store.createThread(pageId, { target: { kind: "artboard", artboard: where?.artboard ?? step.artboard }, body: `${answer.text ?? ""}${cited}` }, answer.person);
       take(pageId, thread.id);
       store.changeReviews.setThread(answer.id, thread.id);
@@ -769,6 +812,7 @@ export function registerChangeReviewRoutes(app: FastifyInstance, store: Store): 
   app.put<{ Params: { reviewId: string; stepId: string } }>("/api/change-reviews/:reviewId/steps/:stepId/ok", async (req, reply) => {
     const review = openReviewFor(reply, req.params.reviewId, { stepId: req.params.stepId });
     if (!review) return reply;
+    if (stepOf(review.id, req.params.stepId)?.variants) return reply.code(409).send({ error: "this step asks which variant to keep: choose one instead of answering OK" });
     if (store.changeReviews.answerOf(req.params.stepId, viewerPersonId(req.viewer))?.kind === "remark") return reply.code(409).send({ error: "you left a remark on this step: delete it before answering OK" });
     if (store.changeReviews.pins(review.id).some((pin) => pin.stepId === req.params.stepId && (pin.personId ?? "") === (viewerPersonId(req.viewer) ?? ""))) return reply.code(409).send({ error: "you left pins on this step: delete them before answering OK" });
     store.changeReviews.addOk(req.params.stepId, viewerPersonId(req.viewer), seenNow(stepOf(review.id, req.params.stepId)));
@@ -780,6 +824,29 @@ export function registerChangeReviewRoutes(app: FastifyInstance, store: Store): 
     const review = openReviewFor(reply, req.params.reviewId, { stepId: req.params.stepId });
     if (!review) return reply;
     store.changeReviews.removeOk(req.params.stepId, viewerPersonId(req.viewer));
+    announceReviewChange(store, review.id);
+    return viewOf(store, review, req.viewer);
+  });
+
+  app.put<{ Params: { reviewId: string; stepId: string }; Body: { artboard?: unknown } }>("/api/change-reviews/:reviewId/steps/:stepId/choice", async (req, reply) => {
+    const review = openReviewFor(reply, req.params.reviewId, { stepId: req.params.stepId });
+    if (!review) return reply;
+    const step = stepOf(review.id, req.params.stepId)!;
+    if (!step.variants) return reply.code(409).send({ error: "this step has no variants to choose from" });
+    const { artboard } = req.body ?? {};
+    const variant = storedArtboards(step).find((ref) => step.variants!.some((entry) => entry.artboard === ref.artboard) && ref.artboard === artboard);
+    if (!variant) return reply.code(400).send({ error: "artboard must be one of the step's variants" });
+    if (removalOf(store, review, variant)) return reply.code(409).send({ error: "this variant no longer exists: choose another one" });
+    store.changeReviews.setChoice(step.id, viewerPersonId(req.viewer), artboard as string, currentArtboardVersion(store.listVersionRecords(variant.pageId), variant.artboard)?.id);
+    announceReviewChange(store, review.id);
+    return viewOf(store, review, req.viewer);
+  });
+
+  app.delete<{ Params: { reviewId: string; stepId: string } }>("/api/change-reviews/:reviewId/steps/:stepId/choice", async (req, reply) => {
+    const review = openReviewFor(reply, req.params.reviewId, { stepId: req.params.stepId });
+    if (!review) return reply;
+    if (!stepOf(review.id, req.params.stepId)?.variants) return reply.code(409).send({ error: "this step has no variants to choose from" });
+    store.changeReviews.removeChoice(req.params.stepId, viewerPersonId(req.viewer));
     announceReviewChange(store, review.id);
     return viewOf(store, review, req.viewer);
   });
@@ -921,6 +988,7 @@ export function registerChangeReviewRoutes(app: FastifyInstance, store: Store): 
   app.post<{ Params: { reviewId: string; stepId: string } }>("/api/change-reviews/:reviewId/steps/:stepId/clear-and-validate", async (req, reply) => {
     const review = openReviewFor(reply, req.params.reviewId, { stepId: req.params.stepId });
     if (!review) return reply;
+    if (stepOf(review.id, req.params.stepId)?.variants) return reply.code(409).send({ error: "this step asks which variant to keep: choose one instead of answering OK" });
     const personId = viewerPersonId(req.viewer);
     store.changeReviews.clearFeedback(req.params.stepId, personId);
     store.changeReviews.addOk(req.params.stepId, personId, seenNow(stepOf(review.id, req.params.stepId)));

@@ -31,6 +31,7 @@ export function RemarkEditor({
   finished,
   placement,
   placeholder,
+  label,
   phone,
   onReview,
   onReload,
@@ -45,6 +46,8 @@ export function RemarkEditor({
   placement?: RemarkPlacement;
   /** What the empty field says; the default asks what is wrong and what to do instead. */
   placeholder?: string;
+  /** The label above the field when it is neither a group's nor the default "Ta remarque" / "Remarque générale". */
+  label?: string;
   /** On a phone the editor lives in the sheet: shown while `open`, kept mounted when closed so a pending save is not lost. */
   phone?: { open: boolean; onClose: () => void };
   onReview: (review: ChangeReview) => void;
@@ -169,12 +172,12 @@ export function RemarkEditor({
   }
 
   if (phone) {
-    const label = placement ? (placedOn ? `Remarque sur ${placement.titleOf(placedOn)}` : "Remarque pour tout le groupe") : "Ta remarque";
+    const fieldLabel = placement ? (placedOn ? `Remarque sur ${placement.titleOf(placedOn)}` : "Remarque pour tout le groupe") : (label ?? "Ta remarque");
     return (
       <div className={styles.phoneRemark} hidden={!phone.open}>
         <div className={styles.phoneRemarkHead}>
           <label className={styles.label} htmlFor="remark">
-            {label}
+            {fieldLabel}
           </label>
           <span className={styles.hint}>{failed ? "" : unsaved ? "Enregistrement" : savedText !== undefined && !deleting ? "Enregistrée" : ""}</span>
         </div>
@@ -228,7 +231,7 @@ export function RemarkEditor({
   return (
     <div className={styles.section}>
       <label className={styles.label} htmlFor="remark">
-        {placement ? (placedOn ? `Remarque sur ${placement.titleOf(placedOn)}` : "Remarque générale pour tout le groupe") : "Remarque générale"}
+        {placement ? (placedOn ? `Remarque sur ${placement.titleOf(placedOn)}` : "Remarque générale pour tout le groupe") : (label ?? "Remarque générale")}
       </label>
       {deleting ? (
         <span className={styles.author}>

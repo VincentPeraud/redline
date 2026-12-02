@@ -41,8 +41,8 @@ export function recapOf(review: ChangeReview): Recap {
   return {
     feedback: groups.reduce((count, group) => count + group.items.length, 0),
     groups,
-    withFeedback: kept.filter((step) => stepStatus(step.answers, step.pins) === "remark").length,
-    ok: kept.filter((step) => stepStatus(step.answers, step.pins) === "ok").length,
+    withFeedback: kept.filter((step) => stepStatus(step.answers, step.pins, step.choices) === "remark").length,
+    ok: kept.filter((step) => stepStatus(step.answers, step.pins, step.choices) === "ok").length,
     notSeen: kept.filter((step) => !stepIsSeen(step)),
   };
 }

@@ -7,7 +7,7 @@ import { useFullscreen } from "./useFullscreen.js";
 import { presentationOf } from "./playFrames.js";
 import { cx } from "./ui/index.js";
 import { personName } from "./ReviewRemark.js";
-import { STEP_STATE, type View, neighbour, stepNumber, stepStateOf } from "./reviewView.js";
+import { STEP_STATE, type View, neighbour, stepNumber, stepStateOf, stepStateText } from "./reviewView.js";
 import styles from "./ReviewScreen.module.css";
 
 /** "Desktop", or "Desktop · 1440" when the artboard has several renderings of the same format. */
@@ -108,7 +108,7 @@ export function ReviewTopBar({ review, view, shown, controls, onGo, onLeave, onF
                     <span className={styles.menuNumber}>{stepNumber(review, index)}</span>
                     <span className={cx(styles.dot, STEP_STATE[stepStateOf(step)].dot, index === view && styles.dotCurrent)} />
                     <span className={styles.menuTitle}>{stepLabel(step)}</span>
-                    <span className={styles.menuState}>{index === view ? "En cours" : STEP_STATE[stepStateOf(step)].label}</span>
+                    <span className={styles.menuState}>{index === view ? "En cours" : stepStateText(step)}</span>
                   </button>
                 ))}
               </div>
