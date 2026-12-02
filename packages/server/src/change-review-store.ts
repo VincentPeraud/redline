@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { artboardKey, nextPinNumber, type ArtboardRef, type ChangeReviewResult, type ChangeReviewState, type ChangeReviewStepInput, type ReviewPinTarget, type StepTweaks, type ThreadRendering, type TweakValues } from "@redline/shared";
+import { artboardKey, nextPinNumber, type ArtboardRef, type ChangeReviewResult, type ChangeReviewState, type ChangeReviewStepInput, type ReviewPinTarget, type StepTweaks, type StepVariant, type ThreadRendering, type TweakValues } from "@redline/shared";
 
 export interface StoredReview {
   id: string;
@@ -63,6 +63,15 @@ export interface StoredAnswer {
   on?: ArtboardRef;
   /** The step's question or texts changed after the answer was given: it counts as outdated until its author answers again. */
   stale?: boolean;
+}
+
+/** A member's choice on a choice step as stored: one per person and step. */
+export interface StoredChoice {
+  id: string;
+  stepId: string;
+  personId?: string;
+  artboard: string;
+  at: string;
 }
 
 /** A reviewer's pin as stored: several per person and step, numbered per step. */
@@ -128,6 +137,8 @@ const memberVersionsColumn = (seen: SeenNow): string | null => (seen.memberVersi
 const targetsColumn = (step: ChangeReviewStepInput): string | null => (step.targets && step.targets.length > 0 ? JSON.stringify(step.targets) : null);
 /** The canvas elements a step points at as stored: JSON, or nothing when it points at none. */
 const canvasElementsColumn = (step: ChangeReviewStepInput): string | null => (step.canvasElements && step.canvasElements.length > 0 ? JSON.stringify(step.canvasElements) : null);
+/** The variants of a choice step as stored: JSON, or nothing for any other step. */
+const variantsColumn = (step: { variants?: StepVariant[] }): string | null => (step.variants && step.variants.length > 0 ? JSON.stringify(step.variants) : null);
 /** The tweak values of a step as stored: JSON, or nothing when it sets none. */
 const tweaksColumn = (step: ChangeReviewStepInput): string | null => (step.tweaks && Object.keys(step.tweaks).length > 0 ? JSON.stringify(step.tweaks) : null);
 
@@ -169,6 +180,14 @@ export class ChangeReviewStore {
         thread_id TEXT,
         UNIQUE (step_id, person_id)
       );
+      CREATE TABLE IF NOT EXISTS change_review_choices (
+        id TEXT PRIMARY KEY,
+        step_id TEXT NOT NULL,
+        person_id TEXT NOT NULL DEFAULT '',
+        artboard TEXT NOT NULL,
+        at TEXT NOT NULL,
+        UNIQUE (step_id, person_id)
+      );
       CREATE TABLE IF NOT EXISTS change_review_pins (
         id TEXT PRIMARY KEY,
         step_id TEXT NOT NULL,
@@ -198,7 +217,7 @@ export class ChangeReviewStore {
     if (!stepColumns.includes("tweaks")) db.exec("ALTER TABLE change_review_steps ADD COLUMN tweaks TEXT");
     if (!stepColumns.includes("mobile")) db.exec("ALTER TABLE change_review_steps ADD COLUMN mobile INTEGER NOT NULL DEFAULT 0");
     if (!stepColumns.includes("baseline_version")) db.exec("ALTER TABLE change_review_steps ADD COLUMN baseline_version TEXT");
-    for (const column of ["others", "title", "targets", "canvas_elements"]) if (!stepColumns.includes(column)) db.exec(`ALTER TABLE change_review_steps ADD COLUMN ${column} TEXT`);
+    for (const column of ["others", "title", "targets", "canvas_elements", "variants"]) if (!stepColumns.includes(column)) db.exec(`ALTER TABLE change_review_steps ADD COLUMN ${column} TEXT`);
     /** The highest pin number ever issued on the step: numbers are never reused. */
     if (!stepColumns.includes("pin_seq")) db.exec("ALTER TABLE change_review_steps ADD COLUMN pin_seq INTEGER NOT NULL DEFAULT 0");
     for (const column of ["member_versions", "on_page_id", "on_artboard"]) if (!answerColumns.includes(column)) db.exec(`ALTER TABLE change_review_answers ADD COLUMN ${column} TEXT`);
@@ -236,9 +255,9 @@ export class ChangeReviewStore {
       this.db
         .prepare("INSERT INTO change_reviews (id, project_id, state, requester_person_id, folder, session_id, label, created_at) VALUES (?, ?, 'open', ?, ?, ?, ?, ?)")
         .run(id, projectId, requester.personId ?? null, requester.folder, requester.sessionId ?? null, requester.label ?? null, createdAt);
-      const insert = this.db.prepare("INSERT INTO change_review_steps (id, review_id, position, page_id, artboard, changed, look_at, question, tweaks, mobile, baseline_version, others, title, targets, canvas_elements) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      const insert = this.db.prepare("INSERT INTO change_review_steps (id, review_id, position, page_id, artboard, changed, look_at, question, tweaks, mobile, baseline_version, others, title, targets, canvas_elements, variants) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       steps.forEach((step, position) =>
-        insert.run(randomUUID(), id, position, step.pageId, step.artboard, step.changed, step.lookAt, step.question, tweaksColumn(step), step.mobile ? 1 : 0, step.baseline ?? null, othersColumn(step), step.title ?? null, targetsColumn(step), canvasElementsColumn(step)),
+        insert.run(randomUUID(), id, position, step.pageId, step.artboard, step.changed, step.lookAt, step.question, tweaksColumn(step), step.mobile ? 1 : 0, step.baseline ?? null, othersColumn(step), step.title ?? null, targetsColumn(step), canvasElementsColumn(step), variantsColumn(step)),
       );
     })();
     return this.get(id)!;
@@ -269,17 +288,17 @@ export class ChangeReviewStore {
   merge(reviewId: string, steps: StepToStore[], label?: string): void {
     this.db.transaction(() => {
       const before = new Map((this.db.prepare("SELECT id, changed, look_at, question FROM change_review_steps WHERE review_id = ?").all(reviewId) as { id: string; changed: string; look_at: string; question: string }[]).map((row) => [row.id, row]));
-      const update = this.db.prepare("UPDATE change_review_steps SET position = ?, changed = ?, look_at = ?, question = ?, mobile = ?, baseline_version = COALESCE(?, baseline_version), others = ?, title = ?, targets = ? WHERE id = ? AND review_id = ?");
-      const insert = this.db.prepare("INSERT INTO change_review_steps (id, review_id, position, page_id, artboard, changed, look_at, question, tweaks, mobile, baseline_version, others, title, targets, canvas_elements) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      const update = this.db.prepare("UPDATE change_review_steps SET position = ?, changed = ?, look_at = ?, question = ?, mobile = ?, baseline_version = COALESCE(?, baseline_version), others = ?, title = ?, targets = ?, variants = ? WHERE id = ? AND review_id = ?");
+      const insert = this.db.prepare("INSERT INTO change_review_steps (id, review_id, position, page_id, artboard, changed, look_at, question, tweaks, mobile, baseline_version, others, title, targets, canvas_elements, variants) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       const outdateAnswers = this.db.prepare("UPDATE change_review_answers SET stale = 1 WHERE step_id = ?");
       const outdatePins = this.db.prepare("UPDATE change_review_pins SET stale = 1 WHERE step_id = ?");
       const outdate = { run: (stepId: string) => (outdateAnswers.run(stepId), outdatePins.run(stepId)) };
       steps.forEach((step, position) => {
         if (!step.id) {
-          insert.run(randomUUID(), reviewId, position, step.pageId, step.artboard, step.changed, step.lookAt, step.question, tweaksColumn(step), step.mobile ? 1 : 0, step.baseline ?? null, othersColumn(step), step.title ?? null, targetsColumn(step), canvasElementsColumn(step));
+          insert.run(randomUUID(), reviewId, position, step.pageId, step.artboard, step.changed, step.lookAt, step.question, tweaksColumn(step), step.mobile ? 1 : 0, step.baseline ?? null, othersColumn(step), step.title ?? null, targetsColumn(step), canvasElementsColumn(step), variantsColumn(step));
           return;
         }
-        update.run(position, step.changed, step.lookAt, step.question, step.mobile ? 1 : 0, step.baseline ?? null, othersColumn(step), step.title ?? null, targetsColumn(step), step.id, reviewId);
+        update.run(position, step.changed, step.lookAt, step.question, step.mobile ? 1 : 0, step.baseline ?? null, othersColumn(step), step.title ?? null, targetsColumn(step), variantsColumn(step), step.id, reviewId);
         const old = before.get(step.id);
         if (old && (old.changed !== step.changed || old.look_at !== step.lookAt || old.question !== step.question)) outdate.run(step.id);
       });
@@ -292,6 +311,7 @@ export class ChangeReviewStore {
     const reviews = "SELECT id FROM change_reviews WHERE project_id = ?";
     this.db.transaction(() => {
       this.db.prepare(`DELETE FROM change_review_answers WHERE step_id IN (SELECT id FROM change_review_steps WHERE review_id IN (${reviews}))`).run(projectId);
+      this.db.prepare(`DELETE FROM change_review_choices WHERE step_id IN (SELECT id FROM change_review_steps WHERE review_id IN (${reviews}))`).run(projectId);
       this.db.prepare(`DELETE FROM change_review_pins WHERE step_id IN (SELECT id FROM change_review_steps WHERE review_id IN (${reviews}))`).run(projectId);
       this.db.prepare(`DELETE FROM change_review_steps WHERE review_id IN (${reviews})`).run(projectId);
       this.db.prepare("DELETE FROM change_reviews WHERE project_id = ?").run(projectId);
@@ -328,7 +348,7 @@ export class ChangeReviewStore {
 
   steps(reviewId: string): StoredStep[] {
     const rows = this.db.prepare("SELECT * FROM change_review_steps WHERE review_id = ? ORDER BY position").all(reviewId) as {
-      id: string; page_id: string; artboard: string; changed: string; look_at: string; question: string; tweaks: string | null; mobile: number; baseline_version: string | null; archived_at_finish: number; others: string | null; title: string | null; targets: string | null; canvas_elements: string | null;
+      id: string; page_id: string; artboard: string; changed: string; look_at: string; question: string; tweaks: string | null; mobile: number; baseline_version: string | null; archived_at_finish: number; others: string | null; title: string | null; targets: string | null; canvas_elements: string | null; variants: string | null;
     }[];
     return rows.map((row) => ({
       id: row.id,
@@ -346,6 +366,7 @@ export class ChangeReviewStore {
       ...(row.title ? { title: row.title } : {}),
       ...(row.targets ? { targets: JSON.parse(row.targets) as string[] } : {}),
       ...(row.canvas_elements ? { canvasElements: JSON.parse(row.canvas_elements) as string[] } : {}),
+      ...(row.variants ? { variants: JSON.parse(row.variants) as StepVariant[] } : {}),
     }));
   }
 
@@ -485,6 +506,25 @@ export class ChangeReviewStore {
 
   removeAnswer(answerId: string): void {
     this.db.prepare("DELETE FROM change_review_answers WHERE id = ?").run(answerId);
+  }
+
+  /** Every choice of the review. */
+  choices(reviewId: string): StoredChoice[] {
+    const rows = this.db
+      .prepare("SELECT c.id, c.step_id, c.person_id, c.artboard, c.at FROM change_review_choices c JOIN change_review_steps s ON s.id = c.step_id WHERE s.review_id = ? ORDER BY c.at, c.rowid")
+      .all(reviewId) as { id: string; step_id: string; person_id: string; artboard: string; at: string }[];
+    return rows.map((row) => ({ id: row.id, stepId: row.step_id, ...(row.person_id ? { personId: row.person_id } : {}), artboard: row.artboard, at: row.at }));
+  }
+
+  /** The person keeps this variant (one per person and step: choosing again replaces it). */
+  setChoice(stepId: string, personId: string | undefined, artboard: string): void {
+    this.db
+      .prepare("INSERT INTO change_review_choices (id, step_id, person_id, artboard, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (step_id, person_id) DO UPDATE SET artboard = excluded.artboard, at = excluded.at")
+      .run(randomUUID(), stepId, personId ?? "", artboard, new Date().toISOString());
+  }
+
+  removeChoice(stepId: string, personId: string | undefined): void {
+    this.db.prepare("DELETE FROM change_review_choices WHERE step_id = ? AND person_id = ?").run(stepId, personId ?? "");
   }
 
   /** Every pin of the review, in number order within each step. */

@@ -45,7 +45,26 @@ export interface ArtboardRef {
   artboard: string;
 }
 
-/** One step as declared by Claude's `request_review`: one artboard, or a group (`pageId` / `artboard` is then the example, `others` the rest). */
+/** One of the variants of a choice step: an artboard of the step's page and the short label the choice buttons show ("Au-dessus du texte"). */
+export interface StepVariant {
+  artboard: string;
+  label: string;
+}
+
+/** A choice step offers at least `MIN_VARIANTS` variants, and at most `MAX_VARIANTS`. */
+export const MIN_VARIANTS = 2;
+export const MAX_VARIANTS = 4;
+
+/** "A" for the first variant, "B" for the second... (declaration order). */
+export const variantLetter = (index: number): string => String.fromCharCode(65 + index);
+
+/** "B · Au-dessus du texte". */
+export const variantName = (variants: readonly StepVariant[], artboard: string): string => {
+  const index = variants.findIndex((variant) => variant.artboard === artboard);
+  return index < 0 ? artboard : `${variantLetter(index)} · ${variants[index]!.label}`;
+};
+
+/** One step as declared by Claude's `request_review`: one artboard, or a group (`pageId` / `artboard` is then the example, `others` the rest), or a choice between variants. */
 export interface ChangeReviewStepInput {
   pageId: string;
   /** The artboard (the example of a group). Empty on a canvas-only step, which targets `canvasElements` of the page alone. */
@@ -67,6 +86,11 @@ export interface ChangeReviewStepInput {
   targets?: string[];
   /** The page version "Avant" shows: always wins over the baseline Redline works out. */
   baselineVersion?: string;
+  /**
+   * A choice step: the variants to pick from, in declaration order (letters A, B...), all on `pageId`.
+   * The first one is the example (`artboard`) and the others are `others`, so a choice step is stored and followed like a group of its variants.
+   */
+  variants?: StepVariant[];
 }
 
 /** A step as Claude declares it: the artboard may be left out when `canvasElements` says what the step points at. */
@@ -103,6 +127,16 @@ export interface ChangeReviewAnswer {
   outdated?: boolean;
   /** A remark on a group: the artboard it is attached to (the one shown when it was started); absent on the example. */
   on?: ArtboardRef;
+}
+
+/** One member's choice on a choice step (one per person): the artboard of the variant they keep. */
+export interface ChangeReviewChoice {
+  id: string;
+  artboard: string;
+  /** Absent when the instance has no accounts. */
+  person?: Person;
+  at: string;
+  mine: boolean;
 }
 
 /** A pin on an element of an artboard, found again by its selector and name. */
@@ -216,6 +250,8 @@ export interface ChangeReviewStep extends ChangeReviewStepInput {
   /** The values saved on the page (the tweaks file): what the step shows under Claude's values. */
   savedTweaks?: TweakValues;
   answers: ChangeReviewAnswer[];
+  /** Who chose which variant, on a choice step (empty elsewhere). */
+  choices: ChangeReviewChoice[];
   /** Everyone's pins on the step, in number order. */
   pins: ReviewPin[];
   /** Who published the version that outdated the answers (present when at least one answer is outdated); absent when unknown. */
@@ -260,28 +296,28 @@ export interface ChangeReviewProgress {
   segments: ProgressSegment[];
 }
 
-type Answered = { answers: readonly ChangeReviewAnswer[]; pins?: readonly ReviewPin[]; removed?: StepRemoval };
+type Answered = { answers: readonly ChangeReviewAnswer[]; pins?: readonly ReviewPin[]; choices?: readonly unknown[]; removed?: StepRemoval };
 
 /** The steps still in the review: removed ones are not counted, not shown in the menu and not asked about. */
 export const activeSteps = <T extends { removed?: StepRemoval }>(steps: readonly T[]): T[] => steps.filter((step) => step.removed === undefined);
 
 /**
  * "Remarque" as soon as anyone left a remark (kept even when its artboard changed), "OK" when someone validated the current version and nobody left a remark, else "Non vu".
- * An OK on an older version of the artboard does not count.
+ * An OK on an older version of the artboard does not count. A choice on a choice step counts as an OK.
  */
-export const stepStatus = (answers: readonly ChangeReviewAnswer[], pins: readonly ReviewPin[] = []): ChangeReviewStatus =>
-  pins.length > 0 || answers.some((answer) => answer.kind === "remark") ? "remark" : answers.some((answer) => !answer.outdated) ? "ok" : "unseen";
+export const stepStatus = (answers: readonly ChangeReviewAnswer[], pins: readonly ReviewPin[] = [], choices: readonly unknown[] = []): ChangeReviewStatus =>
+  pins.length > 0 || answers.some((answer) => answer.kind === "remark") ? "remark" : choices.length > 0 || answers.some((answer) => !answer.outdated) ? "ok" : "unseen";
 
 /** "Modifié depuis ta revue": the artboard was republished after answers and nobody answered its current version. */
 export const stepIsModified = ({ answers, pins = [] }: Answered): boolean => answers.length + pins.length > 0 && [...answers, ...pins].every((feedback) => feedback.outdated);
 
-/** "Vu": the step has a remark or an OK on the current version (opening a step without answering does not count). */
-export const stepIsSeen = ({ answers, pins }: Answered): boolean => stepStatus(answers, pins) !== "unseen";
+/** "Vu": the step has a remark, a choice or an OK on the current version (opening a step without answering does not count). */
+export const stepIsSeen = ({ answers, pins, choices }: Answered): boolean => stepStatus(answers, pins, choices) !== "unseen";
 
 /** Seen / total, and one segment per step still in the review (`currentIndex` counts all steps); a modified step is red, the current step shows as current until it is answered. */
 export function progressOf<T extends Answered>(steps: readonly T[], currentIndex: number): ChangeReviewProgress {
   const segmentOf = (step: Answered, index: number): ProgressSegment =>
-    stepIsModified(step) ? "modified" : stepIsSeen(step) ? (stepStatus(step.answers, step.pins) === "remark" ? "remark" : "ok") : index === currentIndex ? "current" : "unseen";
+    stepIsModified(step) ? "modified" : stepIsSeen(step) ? (stepStatus(step.answers, step.pins, step.choices) === "remark" ? "remark" : "ok") : index === currentIndex ? "current" : "unseen";
   const kept = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.removed === undefined);
   return { seen: kept.filter(({ step }) => stepIsSeen(step)).length, total: kept.length, segments: kept.map(({ step, index }) => segmentOf(step, index)) };
 }
@@ -307,14 +343,33 @@ export const stepPageIds = (step: { pageId: string; artboard: string; others?: r
 /** The key a canvas element has in the reading order of its page (see `orderSteps`). */
 export const canvasElementKey = (elementId: string): string => `canvas:${elementId}`;
 
-/** A group of artboards: its example and at least one other. */
-export const stepIsGroup = ({ others }: { others?: readonly unknown[] }): boolean => (others?.length ?? 0) > 0;
+/** A group of artboards: its example and at least one other (the variants of a choice step are stored the same way but are not a group). */
+export const stepIsGroup = ({ others, variants }: { others?: readonly unknown[]; variants?: readonly unknown[] }): boolean => variants === undefined && (others?.length ?? 0) > 0;
+
+/** A step that asks which of its variants to keep. */
+export const stepIsChoice = ({ variants }: { variants?: readonly unknown[] }): boolean => variants !== undefined;
+
+/** The artboard that `others[member]` is (the example when `member` is undefined): the variant a tab shows. */
+export const openedArtboard = (step: { artboard: string; others?: readonly { artboard: string }[] }, member: number | undefined): string => (member === undefined ? step.artboard : (step.others?.[member]?.artboard ?? step.artboard));
+
+/** The index in `others` of a variant's artboard, undefined for the example. */
+export const openedMemberOf = (step: { artboard: string; others?: readonly { artboard: string }[] }, artboard: string): number | undefined => {
+  const index = step.others?.findIndex((other) => other.artboard === artboard) ?? -1;
+  return index < 0 ? undefined : index;
+};
+
+/** "B · Au-dessus du texte" for the choice the viewer made (else the first one), or undefined when nobody chose. */
+export const choiceText = (step: { variants?: readonly StepVariant[]; choices?: readonly { artboard: string; mine: boolean }[] }): string | undefined => {
+  const choice = step.choices?.find((entry) => entry.mine) ?? step.choices?.[0];
+  return choice && step.variants ? variantName(step.variants, choice.artboard) : undefined;
+};
 
 /** A group spanning several pages. */
 export const stepIsMultiPage = (step: { pageId: string; artboard: string; others?: readonly ArtboardRef[] }): boolean => new Set(stepArtboards(step).map((ref) => ref.pageId)).size > 1;
 
 /** "Badge cmux (17 artboards)" for a group (its title, else its example's), "Page · artboard" for a single step. */
-export const stepLabel = (step: { title?: string; pageTitle: string; artboardTitle: string; others?: readonly unknown[] }): string => {
+export const stepLabel = (step: { title?: string; pageTitle: string; artboardTitle: string; others?: readonly unknown[]; variants?: readonly unknown[] }): string => {
+  if (step.variants) return step.title ?? `${step.pageTitle} · ${step.variants.length} variantes`;
   const name = step.title ?? `${step.pageTitle} · ${step.artboardTitle}`;
   return stepIsGroup(step) ? `${name} (${step.others!.length + 1} artboards)` : name;
 };
@@ -344,8 +399,10 @@ export const artboardKey = ({ pageId, artboard }: ArtboardRef): string => JSON.s
  * What identifies a step: its artboards and its tweak values (two states of one artboard are two steps; an artboard of a group redeclared alone is another step).
  * A group is identified by its set of artboards, whichever is the example.
  */
-export const stepKey = ({ pageId, artboard, others, tweaks = {}, canvasElements = [] }: { pageId: string; artboard: string; others?: readonly ArtboardRef[]; tweaks?: StepTweaks; canvasElements?: readonly string[] }): string => {
+export const stepKey = ({ pageId, artboard, others, tweaks = {}, canvasElements = [], variants }: { pageId: string; artboard: string; others?: readonly ArtboardRef[]; tweaks?: StepTweaks; canvasElements?: readonly string[]; variants?: readonly { artboard: string }[] }): string => {
   const sortedTweaks = Object.entries(tweaks).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  // A choice step is identified by its set of variants, apart from a group of the same artboards.
+  if (variants) return JSON.stringify(["choice", pageId, variants.map((variant) => variant.artboard).sort(), sortedTweaks]);
   const elements = canvasElements.length > 0 ? [[...canvasElements].sort()] : [];
   if (!stepIsGroup({ others })) return JSON.stringify([pageId, artboard, sortedTweaks, ...elements]);
   return JSON.stringify([stepArtboards({ pageId, artboard, others }).map(artboardKey).sort(), sortedTweaks, ...elements]);
@@ -374,7 +431,7 @@ export function republishedSince(seen: SeenVersions, current: CurrentVersions): 
   };
 }
 
-type Mergeable = { pageId: string; artboard: string; others?: readonly (ArtboardRef & { baseline?: string })[]; tweaks?: StepTweaks; baseline?: string; canvasElements?: readonly string[] };
+type Mergeable = { pageId: string; artboard: string; others?: readonly (ArtboardRef & { baseline?: string })[]; tweaks?: StepTweaks; baseline?: string; canvasElements?: readonly string[]; variants?: readonly { artboard: string }[] };
 
 /** A declared group seen from the example the review already has: the artboards are the same, so the step must not move to another page or artboard. */
 function withExample<T extends Mergeable>(declared: T, example: ArtboardRef): T {
@@ -405,6 +462,9 @@ export interface ChangeReviewResultInput {
     artboard: string;
     /** A group's artboards, the example first, with their "Page · artboard" names. */
     members?: { pageId: string; artboard: string; label: string }[];
+    /** A choice step's variants (declaration order) and who kept which. */
+    variants?: readonly StepVariant[];
+    choices?: readonly ChangeReviewChoice[];
     answers: readonly ChangeReviewAnswer[];
     pins?: readonly ReviewPin[];
     removed?: StepRemoval;
@@ -463,6 +523,14 @@ export interface ChangeReviewPinResult {
   threadId?: string;
 }
 
+/** What was chosen on a choice step: one entry per person who kept a variant. A step seen without any choice has an empty `chosen`. */
+export interface ChangeReviewChoiceResult {
+  stepId: string;
+  label: string;
+  number: number;
+  chosen: { by: string; letter: string; variantLabel: string; artboard: string }[];
+}
+
 export interface ChangeReviewResult {
   requester: string;
   finishedBy: string;
@@ -470,6 +538,8 @@ export interface ChangeReviewResult {
   remarks: ChangeReviewRemarkResult[];
   pins: ChangeReviewPinResult[];
   notSeen: { stepId: string; label: string; number: number; /** Validated, then republished and not validated again ("modifié après le OK"). */ modifiedAfterOk?: boolean }[];
+  /** Choice steps that were seen; absent when the review has none. */
+  choices?: ChangeReviewChoiceResult[];
 }
 
 const nameOfAnswer = (answer: { person?: Person }): string => answer.person?.name || answer.person?.email || "someone";
@@ -478,10 +548,21 @@ const nameOfAnswer = (answer: { person?: Person }): string => answer.person?.nam
 export function reviewResult({ requester, finishedBy, steps, threadIds = {} }: ChangeReviewResultInput): ChangeReviewResult {
   const numbered = activeSteps(steps).map((step, index) => ({ ...step, number: index + 1 }));
   const numberOf = new Map(numbered.map((step) => [step.id, step.number]));
+  const choiceSteps = numbered
+    .filter((step) => step.variants && stepIsSeen({ answers: step.answers, pins: step.pins, choices: step.choices }))
+    .map((step): ChangeReviewChoiceResult => ({
+      stepId: step.id,
+      label: step.label,
+      number: step.number,
+      chosen: (step.choices ?? []).map((choice) => {
+        const index = step.variants!.findIndex((variant) => variant.artboard === choice.artboard);
+        return { by: nameOfAnswer(choice), letter: index < 0 ? "?" : variantLetter(index), variantLabel: step.variants![index]?.label ?? choice.artboard, artboard: choice.artboard };
+      }),
+    }));
   return {
     requester,
     finishedBy,
-    validated: numbered.filter((step) => stepStatus(step.answers, step.pins) === "ok").map((step) => ({ stepId: step.id, label: step.label, number: step.number, by: step.answers.filter((answer) => !answer.outdated).map(nameOfAnswer) })),
+    validated: numbered.filter((step) => !step.variants && stepStatus(step.answers, step.pins) === "ok").map((step) => ({ stepId: step.id, label: step.label, number: step.number, by: step.answers.filter((answer) => !answer.outdated).map(nameOfAnswer) })),
     pins: steps.flatMap((step) =>
       (step.pins ?? []).map((pin): ChangeReviewPinResult => {
         const on = step.members && memberOn(step.members, pin.on);
@@ -529,6 +610,7 @@ export function reviewResult({ requester, finishedBy, steps, threadIds = {} }: C
     notSeen: numbered
       .filter((step) => !stepIsSeen(step))
       .map((step) => ({ stepId: step.id, label: step.label, number: step.number, ...(step.answers.length > 0 ? { modifiedAfterOk: true } : {}) })),
+    ...(choiceSteps.length > 0 ? { choices: choiceSteps } : {}),
   };
 }
 

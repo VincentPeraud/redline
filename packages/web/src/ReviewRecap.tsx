@@ -1,4 +1,4 @@
-import { activeSteps, reviewPlace, stepIsGroup, stepLabel, stepStatus, type ArtboardRef, type ChangeReview, type ChangeReviewAnswer, type ChangeReviewStep } from "@redline/shared";
+import { activeSteps, choiceText, reviewPlace, stepIsGroup, stepLabel, stepStatus, type ArtboardRef, type ChangeReview, type ChangeReviewAnswer, type ChangeReviewStep } from "@redline/shared";
 import { cx } from "./ui/index.js";
 import { personName } from "./ReviewRemark.js";
 import { recapOf } from "./recapRules.js";
@@ -42,7 +42,7 @@ export function ReviewRecap({
 }) {
   const open = review.state === "open";
   const kept = activeSteps(review.steps);
-  const okSteps = kept.filter((step) => stepStatus(step.answers, step.pins) === "ok");
+  const okSteps = kept.filter((step) => stepStatus(step.answers, step.pins, step.choices) === "ok");
   const recap = recapOf(review);
   const notSeen = recap.notSeen;
   const titleOf = stepLabel;
@@ -152,6 +152,7 @@ export function ReviewRecap({
               <div className={styles.recapStepTitle}>
                 <span className={cx(styles.dot, styles.dotRemark)} />
                 {titleOf(step)}
+                {choiceText(step) && ` · Choix : ${choiceText(step)}`}
                 {step.removed && ` · ${step.removed === "deleted" ? "artboard supprimé" : "page archivée"}`}
               </div>
               {items.map((item) => {
@@ -193,7 +194,7 @@ export function ReviewRecap({
             </div>
           ))}
           {okSteps.length > 0 && <div className={styles.group}>OK</div>}
-          {okSteps.length > 0 && <div className={styles.recapOkList}>{okSteps.map((step) => `${titleOf(step)} (${step.answers.filter((answer) => !answer.outdated).map((answer) => nameOfAnswer(answer, "toi")).join(", ")})`).join(", ")}</div>}
+          {okSteps.length > 0 && <div className={styles.recapOkList}>{okSteps.map((step) => (step.variants ? `${titleOf(step)} (Choix : ${choiceText(step)})` : `${titleOf(step)} (${step.answers.filter((answer) => !answer.outdated).map((answer) => nameOfAnswer(answer, "toi")).join(", ")})`)).join(", ")}</div>}
           {notSeen.length > 0 && <div className={styles.group}>Non vus ({notSeen.length})</div>}
           {notSeen.length > 0 && (
             <div className={styles.item}>

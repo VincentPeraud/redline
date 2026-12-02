@@ -167,5 +167,7 @@ it("tells a terminal session to declare a review instead of listing changed artb
   expect(REDLINE_GUIDE).toContain("## Review of changes (terminal mode)");
   expect(REDLINE_GUIDE).toContain("call request_review instead of listing the artboards in the chat");
   expect(REDLINE_GUIDE).toContain("call review_feedback");
+  expect(REDLINE_GUIDE).toContain("declare ONE step with variants");
+  expect(REDLINE_GUIDE).toContain("remove the refused ones from the page");
   expect(REDLINE_GUIDE).toContain("Never call review_feedback on your own");
 });
