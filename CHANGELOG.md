@@ -6,6 +6,8 @@ Add a line under **Unreleased** with every change worth telling (a merged lot, a
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-02
+
 ### Added
 
 - Reviews: a "choice" step. `request_review` takes `variants` (2 to 4 artboards of a page, each with a short label) instead of one step per artboard: the reviewer sees them one at a time, full size, with tabs (keys 1 to 4), keeps one with a button per variant (or none, with a remark), and `review_feedback` tells Claude which variant each reviewer kept so the others can be removed.
