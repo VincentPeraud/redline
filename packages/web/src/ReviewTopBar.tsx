@@ -3,6 +3,7 @@ import { RESPONSIVE_FORMATS, activeSteps, stepIsCanvasOnly, progressOf, renderin
 import { navigateTo, routeHref, type Route } from "./router.js";
 import { type StepControls } from "./useReviewControls.js";
 import { usePhone } from "./usePhone.js";
+import { useFullscreen } from "./useFullscreen.js";
 import { presentationOf } from "./playFrames.js";
 import { cx } from "./ui/index.js";
 import { personName } from "./ReviewRemark.js";
@@ -16,6 +17,7 @@ const renderingOptionLabel = (renderings: ArtboardRendering[], rendering: Artboa
 export function ReviewTopBar({ review, view, shown, controls, onGo, onLeave, onFinish }: { review: ChangeReview; view: View; shown?: ChangeReviewStep; controls?: StepControls; onGo: (view: View) => void; onLeave: (action: () => void) => void; onFinish: () => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const phone = usePhone();
+  const fullscreen = useFullscreen();
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menuOpen) return;
@@ -232,6 +234,20 @@ export function ReviewTopBar({ review, view, shown, controls, onGo, onLeave, onF
               <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
             </svg>
           </a>
+        )}
+        {!phone && controls && (
+          <button
+            type="button"
+            aria-pressed={fullscreen.on}
+            aria-label="Plein écran"
+            title={fullscreen.on ? "Quitter le plein écran (Échap)" : "Plein écran : l'artboard prend tout l'écran, sans le panneau de la question"}
+            className={cx(styles.button, styles.iconButton, fullscreen.on && styles.buttonOn)}
+            onClick={fullscreen.toggle}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {fullscreen.on ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+            </svg>
+          </button>
         )}
         {!phone && review.state === "open" && view !== "recap" && (
           <button type="button" className={cx(styles.button, styles.buttonLight)} onClick={onFinish}>

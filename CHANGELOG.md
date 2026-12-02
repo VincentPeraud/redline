@@ -6,6 +6,14 @@ Add a line under **Unreleased** with every change worth telling (a merged lot, a
 
 ## [Unreleased]
 
+### Added
+
+- Reviews: a "Plein écran" button in the top bar hides the question panel so the stage takes the whole width, in the browser's full screen when it allows it (Esc brings the panel back).
+
+### Fixed
+
+- Reviews: the review title in the top bar wraps onto a second line instead of being cut with an ellipsis.
+
 ## [0.6.1] - 2026-11-27
 
 ### Fixed

@@ -12,13 +12,13 @@
 /* The review identity: a red top bar, never mistaken for Present. */
 .top {
   display: grid;
-  /* The controls on the right keep their width: the title on the left gives way first (ellipsis). */
+  /* The controls on the right keep their width: the title on the left wraps, and the bar grows when it needs a third line. */
   grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: var(--space-4);
-  height: 56px;
+  min-height: 56px;
   flex-shrink: 0;
-  padding: 0 var(--space-5);
+  padding: var(--space-2) var(--space-5);
   background: var(--color-accent);
   color: var(--color-surface);
 }
@@ -71,10 +71,10 @@
 
 .title {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
   font-size: var(--font-size-md);
+  line-height: 1.3;
+  text-wrap: pretty;
   color: var(--review-bar-text);
 }
 
@@ -257,6 +257,18 @@ a.button:hover {
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+}
+
+/* "Plein écran": the stage takes the whole width, the question panel waits for the way back. */
+:global(:root[data-review-fullscreen]) .body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The group's other artboards and the canvas thumbnail wait too: only the artboard on screen stays. */
+:global(:root[data-review-fullscreen]) .body > .panel,
+:global(:root[data-review-fullscreen]) .stage > .others,
+:global(:root[data-review-fullscreen]) .stage > .viewsStrip {
+  display: none;
 }
 
 .stage {
@@ -647,7 +659,7 @@ a.button:hover {
 
 .itemText {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .itemBy {
@@ -700,7 +712,7 @@ a.button:hover {
 .recapItemOn {
   font-size: var(--font-size-xs);
   color: var(--play-text-muted);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .recapGeneral {
@@ -1012,7 +1024,7 @@ a.button:hover {
 
 .otherText {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .leaveOverlay {
@@ -1447,7 +1459,7 @@ a.button:hover {
 
 .sheetName {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .sheetKicker .chips {
@@ -2066,7 +2078,7 @@ a.button:hover {
 
 .piText {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .piActs {
