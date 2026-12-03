@@ -31,6 +31,13 @@ describe("reviewFit", () => {
     expect(reviewFit(plain(400, 300), stage, "fit")).toMatchObject({ scale: 636 / 300, scroll: null });
   });
 
+  it("fills the stage's width, scrolling down when the artboard is then taller than the stage", () => {
+    // Stage room: 1000 - 2 × 32 = 936 px wide, 700 - 2 × 32 = 636 px high.
+    expect(reviewFit(plain(1200, 760), stage, "width")).toMatchObject({ scale: 936 / 1200, scroll: null });
+    expect(reviewFit(plain(1440, 4000), stage, "width")).toMatchObject({ scale: 936 / 1440, scroll: "zoom" });
+    expect(reviewFit(plain(400, 300), stage, "width")).toMatchObject({ scale: 936 / 400 });
+  });
+
   it("shows a chosen zoom, scrolling when the artboard overflows the stage", () => {
     expect(reviewFit(plain(800, 500), stage, 0.5)).toMatchObject({ scale: 0.5, scroll: null });
     expect(reviewFit(plain(800, 500), stage, 2)).toMatchObject({ scale: 2, scroll: "zoom" });

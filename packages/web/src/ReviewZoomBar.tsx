@@ -2,8 +2,12 @@ import type { ReactNode } from "react";
 import { cx } from "./ui/index.js";
 import styles from "./ReviewScreen.module.css";
 
-/** Below this stage width the centred shortcuts reminder would reach the zoom bar on its line. */
+/** Below this stage width the centred shortcuts reminder would reach the zoom bar on its line (the canvas bar: − / % / + / Recadrer). */
 export const ZOOM_BAR_ROOM = 860;
+/** The same for the artboard bar, wider with its three buttons (Ajuster, Largeur, 100 %): below it the reminder moves to the left edge, on the bar's line. */
+export const ARTBOARD_ZOOM_BAR_ROOM = 1120;
+/** Below this stage width even the reminder on the left edge would reach the artboard bar: the bar goes above it. */
+export const ARTBOARD_ZOOM_BAR_ASIDE_ROOM = 840;
 
 /**
  * The zoom bar of a review step (canvas or artboard), bottom right of the stage: − / % / +, then the step's own

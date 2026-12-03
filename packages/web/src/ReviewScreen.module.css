@@ -1251,6 +1251,11 @@ a.button:hover {
   padding-bottom: 64px;
 }
 
+/* On a narrow stage the zoom bar sits above the reminder (bottom 56px, 32px high): the fit leaves room for both. */
+.shotAreaHintedRaised {
+  padding-bottom: 104px;
+}
+
 .shotAreaScroll {
   --scroll-pad: var(--space-8);
   display: block;
@@ -1997,11 +2002,22 @@ a.button:hover {
 .pinHintSticky {
   position: sticky;
   display: flex;
-  bottom: 0;
+  /* The scroll area's bottom padding would lift it: it sits 16px from the bottom, on the zoom bar's line. */
+  bottom: calc(16px - var(--scroll-pad, 0px));
   left: auto;
   transform: none;
   width: fit-content;
   margin: var(--space-4) auto 0;
+}
+
+/* Beside a wide zoom bar the reminder leaves the centre for the left edge, mirroring the bar on the right. */
+.pinHintAside {
+  left: 24px;
+  transform: none;
+}
+
+.pinHintSticky.pinHintAside {
+  margin-left: 0;
 }
 
 .pinHint span {
@@ -2434,6 +2450,11 @@ a.button:hover {
 .variantHead {
   position: relative;
   flex: 0 0 auto;
+}
+
+/* A scrolling stage drops its padding: the keys reminder under a choice stage keeps its air at the bottom. */
+.stageChoice.stageScroll {
+  padding-bottom: var(--space-4);
 }
 
 .stageChoice .tag {

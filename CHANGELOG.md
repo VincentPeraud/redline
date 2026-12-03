@@ -6,7 +6,13 @@ Add a line under **Unreleased** with every change worth telling (a merged lot, a
 
 ## [Unreleased]
 
+### Added
+
+- Reviews: a "Largeur" button in the artboard zoom bar fills the stage's width, scrolling down when the artboard is then taller ("Ajuster" still shows it whole).
+
 ### Fixed
+
+- Reviews: on a stage too narrow for the shortcuts reminder centred beside the zoom bar, the reminder moves to the left edge on the bar's line; on a narrower one the raised bar keeps its own room above the artboard, and on a scrolling artboard the reminder sits on the bar's line.
 
 - Reviews: an artboard no longer runs under the "Alt + clic" reminder when the stage gets shorter after the step opened (a banner appearing, the variant tabs): it shrinks to fit instead.
 
