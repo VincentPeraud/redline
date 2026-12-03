@@ -41,6 +41,16 @@ describe("reviewFit", () => {
     expect(reviewFit(plain(800, 600), stage, 1.1, false).scroll).toBeNull();
   });
 
+  it("shrinks a natural artboard held as not scrolling when the stage gets shorter, so it never runs under the shortcut reminder", () => {
+    // Decided on a 1000 × 700 stage (fits at 1200 × 760 × 0.78), then a banner shortens the stage to 1000 × 560.
+    const wide = plain(1200, 760);
+    const short = { width: 1000, height: 560 };
+    const held = reviewFit(wide, short, "natural", false);
+    expect(held.scroll).toBeNull();
+    expect(760 * held.scale).toBeLessThanOrEqual(short.height - 64 + 0.5);
+    expect(held.scale).toBe(reviewFit(wide, short, "fit").scale);
+  });
+
   it("scrolls an unframed phone on a stage shorter than the phone, instead of squashing it", () => {
     const phone = presentationOf({ width: 390, height: 844, frame: "phone" }, false);
     expect(reviewFit(phone, { width: 1000, height: 600 }, "natural")).toMatchObject({ viewport: { width: 390, height: 760 }, scale: 1, scroll: "real" });

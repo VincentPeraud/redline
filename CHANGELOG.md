@@ -6,6 +6,10 @@ Add a line under **Unreleased** with every change worth telling (a merged lot, a
 
 ## [Unreleased]
 
+### Fixed
+
+- Reviews: an artboard no longer runs under the "Alt + clic" reminder when the stage gets shorter after the step opened (a banner appearing, the variant tabs): it shrinks to fit instead.
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

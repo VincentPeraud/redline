@@ -54,6 +54,8 @@ export function reviewFit(presentation: Presentation, stage: { width: number; he
   if (presentation.fill !== "none" || stage.width === 0) return { ...natural, fitScale: natural.scale, zoomable: false };
   const fitScale = fitScaleOf(presentation, stage);
   if (zoom === "natural") {
+    // Held as not scrolling (decided on a taller stage, before a banner or the variant tabs shortened it): the artboard must still fit, so it shrinks.
+    if (scrolling === false) return { ...natural, scale: Math.min(natural.scale, fitScale), scroll: null, fitScale, zoomable: true };
     const scroll = scrolling === undefined ? natural.scroll : scrolling ? (natural.scroll ?? "real") : null;
     return { ...natural, scroll, fitScale, zoomable: true };
   }
