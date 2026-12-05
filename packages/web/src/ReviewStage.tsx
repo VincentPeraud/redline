@@ -10,7 +10,7 @@ import { TweaksPanel } from "./TweaksPanel.js";
 import { PinHint, PinLayer, type PinsController } from "./ReviewPins.js";
 import { ReviewCanvas } from "./ReviewCanvas.js";
 import { firstCanvasFrame, hasCanvasView } from "./reviewMixed.js";
-import { ReviewZoomBar, ZOOM_BAR_ROOM } from "./ReviewZoomBar.js";
+import { ReviewZoomBar, ARTBOARD_ZOOM_BAR_ASIDE_ROOM, ARTBOARD_ZOOM_BAR_ROOM } from "./ReviewZoomBar.js";
 import { type StepControls } from "./useReviewControls.js";
 import { cx } from "./ui/index.js";
 import { formatWhen } from "./reviewView.js";
@@ -145,6 +145,7 @@ export function ReviewStage({
     return () => window.removeEventListener("message", onLocated);
   }, [bridgeEpoch, scrolling, firstTarget, stepKey, scale]);
   const canvasOnly = stepIsCanvasOnly(step);
+  const zoomBarShown = !canvasOnly && !!fitted?.zoomable && !phone;
   const hasCanvas = hasCanvasView(example);
   const viewsStrip = hasCanvas && !stepIsGroup(example) && example.artboardEntry !== undefined;
   return (
@@ -188,7 +189,7 @@ export function ReviewStage({
         </>
       )}
       <div className={styles.shotBody}>
-      <div ref={stage} className={cx(styles.shotArea, scrolling && styles.shotAreaScroll, !scrolling && !phone && styles.shotAreaHinted)} tabIndex={scrolling ? 0 : undefined} aria-label={scrolling ? "Artboard, fais défiler pour tout voir" : undefined}>
+      <div ref={stage} className={cx(styles.shotArea, scrolling && styles.shotAreaScroll, !scrolling && !phone && styles.shotAreaHinted, !scrolling && zoomBarShown && !pins.finished && size.width < ARTBOARD_ZOOM_BAR_ASIDE_ROOM && styles.shotAreaHintedRaised)} tabIndex={scrolling ? 0 : undefined} aria-label={scrolling ? "Artboard, fais défiler pour tout voir" : undefined}>
         {scrolling && presentation && (
           <div className={cx(styles.sizeTag, (modified || (controls.showBefore && step.baselineAt)) && styles.sizeTagLow)} data-testid="review-scroll-tag">
             <span>{zoomTagLabel(scrolling, scale, presentation.viewport)}</span>
@@ -215,9 +216,9 @@ export function ReviewStage({
         ) : entry ? null : (
           <p className={styles.hint}>Cet artboard n'existe plus · {step.artboard}</p>
         )}
-        <PinHint pins={pins} phone={phone} sticky={scrolling !== null} />
+        <PinHint pins={pins} phone={phone} sticky={scrolling !== null} aside={zoomBarShown && size.width < ARTBOARD_ZOOM_BAR_ROOM && size.width >= ARTBOARD_ZOOM_BAR_ASIDE_ROOM} />
       </div>
-      {!canvasOnly && fitted?.zoomable && !phone && (
+      {zoomBarShown && (
         <ReviewZoomBar
           label="Zoom de l'artboard"
           testId="review-artboard-zoom"
@@ -227,12 +228,15 @@ export function ReviewStage({
           onZoomOut={() => setZoom(stepZoom(scale, -1))}
           onZoomIn={() => setZoom(stepZoom(scale, 1))}
           onValue={() => setZoom(zoomState?.opening ?? "natural")}
-          raised={!pins.finished && size.width < ZOOM_BAR_ROOM}
+          raised={!pins.finished && size.width < ARTBOARD_ZOOM_BAR_ASIDE_ROOM}
         >
           <button type="button" className={cx(styles.canvasZoomReset, zoom === "fit" && styles.canvasZoomOn)} aria-pressed={zoom === "fit"} title="Voir tout l'artboard" onClick={() => setZoom("fit")}>
             Ajuster
           </button>
-          <button type="button" className={cx(styles.canvasZoomReset, zoom !== "fit" && Math.abs(scale - 1) < 0.005 && styles.canvasZoomOn)} aria-pressed={zoom !== "fit" && Math.abs(scale - 1) < 0.005} title="Taille réelle" onClick={() => setZoom(1)}>
+          <button type="button" className={cx(styles.canvasZoomReset, zoom === "width" && styles.canvasZoomOn)} aria-pressed={zoom === "width"} title="Prendre toute la largeur, en faisant défiler vers le bas" onClick={() => setZoom("width")}>
+            Largeur
+          </button>
+          <button type="button" className={cx(styles.canvasZoomReset, zoom !== "fit" && zoom !== "width" && Math.abs(scale - 1) < 0.005 && styles.canvasZoomOn)} aria-pressed={zoom !== "fit" && zoom !== "width" && Math.abs(scale - 1) < 0.005} title="Taille réelle" onClick={() => setZoom(1)}>
             100 %
           </button>
         </ReviewZoomBar>

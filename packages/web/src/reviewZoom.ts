@@ -1,7 +1,7 @@
 import { fitToStage, scrollTagLabel, type Presentation, type ScrollFit } from "./playFrames.js";
 
-/** How a review step shows its artboard: as it opens ("natural": today's fit, a tall one at its width to scroll), whole in the stage ("fit"), or at a chosen scale. */
-export type ReviewZoom = "natural" | "fit" | number;
+/** How a review step shows its artboard: as it opens ("natural": today's fit, a tall one at its width to scroll), whole in the stage ("fit"), across the stage's whole width ("width", scrolling down when taller), or at a chosen scale. */
+export type ReviewZoom = "natural" | "fit" | "width" | number;
 
 export const MIN_REVIEW_ZOOM = 0.1;
 export const MAX_REVIEW_ZOOM = 3;
@@ -54,11 +54,13 @@ export function reviewFit(presentation: Presentation, stage: { width: number; he
   if (presentation.fill !== "none" || stage.width === 0) return { ...natural, fitScale: natural.scale, zoomable: false };
   const fitScale = fitScaleOf(presentation, stage);
   if (zoom === "natural") {
+    // Held as not scrolling (decided on a taller stage, before a banner or the variant tabs shortened it): the artboard must still fit, so it shrinks.
+    if (scrolling === false) return { ...natural, scale: Math.min(natural.scale, fitScale), scroll: null, fitScale, zoomable: true };
     const scroll = scrolling === undefined ? natural.scroll : scrolling ? (natural.scroll ?? "real") : null;
     return { ...natural, scroll, fitScale, zoomable: true };
   }
-  const scale = zoom === "fit" ? fitScale : clamp(zoom);
   const { width, height } = room(presentation, stage);
+  const scale = zoom === "fit" ? fitScale : zoom === "width" ? clamp(width / presentation.viewport.width) : clamp(zoom);
   const overflows = presentation.viewport.width * scale > width + 0.5 || presentation.viewport.height * scale > height + 0.5;
   const scroll = (scrolling ?? overflows) ? "zoom" : null;
   return { viewport: presentation.viewport, scale, scroll, fitScale, zoomable: true };

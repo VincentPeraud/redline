@@ -31,6 +31,13 @@ describe("reviewFit", () => {
     expect(reviewFit(plain(400, 300), stage, "fit")).toMatchObject({ scale: 636 / 300, scroll: null });
   });
 
+  it("fills the stage's width, scrolling down when the artboard is then taller than the stage", () => {
+    // Stage room: 1000 - 2 × 32 = 936 px wide, 700 - 2 × 32 = 636 px high.
+    expect(reviewFit(plain(1200, 760), stage, "width")).toMatchObject({ scale: 936 / 1200, scroll: null });
+    expect(reviewFit(plain(1440, 4000), stage, "width")).toMatchObject({ scale: 936 / 1440, scroll: "zoom" });
+    expect(reviewFit(plain(400, 300), stage, "width")).toMatchObject({ scale: 936 / 400 });
+  });
+
   it("shows a chosen zoom, scrolling when the artboard overflows the stage", () => {
     expect(reviewFit(plain(800, 500), stage, 0.5)).toMatchObject({ scale: 0.5, scroll: null });
     expect(reviewFit(plain(800, 500), stage, 2)).toMatchObject({ scale: 2, scroll: "zoom" });
@@ -39,6 +46,16 @@ describe("reviewFit", () => {
   it("keeps the scroll decision it is given, so the stage padding that changes with it cannot make it flip", () => {
     expect(reviewFit(plain(800, 600), stage, 1.1, true).scroll).toBe("zoom");
     expect(reviewFit(plain(800, 600), stage, 1.1, false).scroll).toBeNull();
+  });
+
+  it("shrinks a natural artboard held as not scrolling when the stage gets shorter, so it never runs under the shortcut reminder", () => {
+    // Decided on a 1000 × 700 stage (fits at 1200 × 760 × 0.78), then a banner shortens the stage to 1000 × 560.
+    const wide = plain(1200, 760);
+    const short = { width: 1000, height: 560 };
+    const held = reviewFit(wide, short, "natural", false);
+    expect(held.scroll).toBeNull();
+    expect(760 * held.scale).toBeLessThanOrEqual(short.height - 64 + 0.5);
+    expect(held.scale).toBe(reviewFit(wide, short, "fit").scale);
   });
 
   it("scrolls an unframed phone on a stage shorter than the phone, instead of squashing it", () => {

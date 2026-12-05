@@ -540,10 +540,11 @@ export function PinPopover({ number, zone, label, saved, pins, phone = false }: 
 }
 
 /** The reminder under the artboard: the shortcuts, or why pinning is off. */
-export function PinHint({ pins, phone, sticky }: { pins: PinsController; phone: boolean; sticky: boolean }) {
+/** `aside`: on a stage too narrow for the reminder centred beside the zoom bar, it moves to the left edge, on the bar's line. */
+export function PinHint({ pins, phone, sticky, aside = false }: { pins: PinsController; phone: boolean; sticky: boolean; aside?: boolean }) {
   if (pins.finished || phone) return null;
   return (
-    <div className={cx(styles.pinHint, sticky && styles.pinHintSticky)} data-testid="review-pin-hint">
+    <div className={cx(styles.pinHint, sticky && styles.pinHintSticky, aside && styles.pinHintAside)} data-testid="review-pin-hint">
       {pins.view.showBefore ? (
         <span>Vue Avant : repasse sur Après pour épingler</span>
       ) : pins.picking ? (
