@@ -6,6 +6,8 @@ Add a line under **Unreleased** with every change worth telling (a merged lot, a
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-05
+
 ### Added
 
 - Reviews: a "Largeur" button in the artboard zoom bar fills the stage's width, scrolling down when the artboard is then taller ("Ajuster" still shows it whole).
