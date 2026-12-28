@@ -42,7 +42,7 @@ export function photoArtboards(
       return { ...base, frame, shots: renderings };
     }
     if (artboard.matrix) {
-      const grid = tweakGridLayout(tweakGrid(artboard.matrix, tweaks ?? []), artboard);
+      const grid = tweakGridLayout(tweakGrid(artboard.matrix, tweaks ?? [], artboard.file, artboards[0]?.file), artboard);
       return { ...base, frame: { x: artboard.x, y: artboard.y, width: grid.width, height: grid.height }, shots: [] };
     }
     const frame = { x: artboard.x, y: artboard.y, width: artboard.width, height: layout.heightOf?.(artboard) ?? artboard.height };

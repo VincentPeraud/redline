@@ -13,6 +13,13 @@ const DIMENSIONS = ["rows", "columns", "blocks"] as const;
 /** Tweaks shown on an artboard: its own, plus page-level ones (no `artboard`) on the first artboard. */
 export const tweakAppliesTo = (tweak: ManifestTweak, file: string, firstFile: string | undefined) => (tweak.artboard ? tweak.artboard === file : file === firstFile);
 
+/**
+ * The page's tweaks shown on one artboard. An id is only unique within an artboard (two components may both have a "state"),
+ * so filter with this before looking a tweak up by id.
+ */
+export const tweaksOfArtboard = (tweaks: readonly ManifestTweak[], file: string, firstFile: string | undefined): ManifestTweak[] =>
+  tweaks.filter((tweak) => tweakAppliesTo(tweak, file, firstFile));
+
 interface Entry {
   value: TweakValue;
   label: string;
@@ -33,12 +40,13 @@ function entriesOf(tweak: ManifestTweak): Entry[] {
 export function tweakGridError(matrix: Record<string, unknown>, tweaks: readonly ManifestTweak[], file: string, firstFile: string | undefined): string | null {
   const extra = Object.keys(matrix).filter((key) => !(DIMENSIONS as readonly string[]).includes(key));
   if (extra.length > 0) return `matrix has at most three dimensions (rows, columns, blocks), not ${extra.join(", ")}`;
+  const own = tweaksOfArtboard(tweaks, file, firstFile);
   const used: ManifestTweak[] = [];
   for (const dimension of DIMENSIONS) {
     const id = matrix[dimension];
     if (id === undefined) continue;
     if (typeof id !== "string") return `matrix.${dimension} must be a tweak id`;
-    const tweak = tweaks.find((t) => t.id === id && tweakAppliesTo(t, file, firstFile));
+    const tweak = own.find((t) => t.id === id);
     if (!tweak) return `matrix.${dimension} refers to "${id}", which is not a tweak of this artboard`;
     if (tweak.type !== "choice" && tweak.type !== "toggle") return `matrix.${dimension} "${id}" must be a choice or toggle tweak, not ${tweak.type}`;
     if (used.includes(tweak)) return `matrix uses tweak "${id}" twice`;
@@ -67,10 +75,11 @@ interface Axis {
   entries: { value?: TweakValue; label?: string }[];
 }
 
-/** The cells of a valid declaration, block by block then row by row. A dimension that is not declared is a single unlabelled entry. */
-export function tweakGrid(matrix: TweakGridDeclaration, tweaks: readonly ManifestTweak[]): TweakGrid {
+/** The cells of a valid declaration, block by block then row by row. A dimension that is not declared is a single unlabelled entry. `tweaks` are all the page's tweaks. */
+export function tweakGrid(matrix: TweakGridDeclaration, tweaks: readonly ManifestTweak[], file: string, firstFile: string | undefined): TweakGrid {
+  const own = tweaksOfArtboard(tweaks, file, firstFile);
   const axis = (id: string | undefined): Axis => {
-    const tweak = tweaks.find((t) => t.id === id);
+    const tweak = own.find((t) => t.id === id);
     return tweak ? { tweakId: tweak.id, entries: entriesOf(tweak) } : { entries: [{}] };
   };
   const rows = axis(matrix.rows);
@@ -149,7 +158,7 @@ export const cellKey = (cell: TweakValues): string =>
     .join("|");
 
 /**
- * "Hover · Outlined · Icône : non": the values of a cell in the order they were recorded. With the page's tweaks a toggle
+ * "Hover · Outlined · Icône : non": the values of a cell in the order they were recorded. With the artboard's tweaks a toggle
  * reads like the grid's labels; without them (the server) it names the tweak id: "icon off".
  */
 export function cellText(cell: TweakValues, tweaks: readonly ManifestTweak[] = []): string {

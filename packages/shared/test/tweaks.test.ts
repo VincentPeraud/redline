@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseManifest, parseTweaks, resolveTweakValues, tweakValueError, type ManifestTweak } from "@redline/shared";
+import { parseManifest, parseTweaks, resolveArtboardTweakValues, resolveTweakValues, tweakValueError, type ManifestTweak } from "@redline/shared";
 
 const manifest = parseManifest(
   JSON.stringify({
@@ -31,6 +31,25 @@ describe("tweak values", () => {
     expect(values.layout).toBe("list");
     expect(values.gap).toBe(4);
     expect("ghost" in values).toBe(false);
+  });
+
+  it("resolves a shared id with each artboard's own declaration, page tweaks reaching every artboard", () => {
+    const shared = parseManifest(
+      JSON.stringify({
+        artboards: [{ file: "button.html" }, { file: "chip.html" }, { file: "plain.html" }],
+        tweaks: [
+          { id: "size", type: "choice", label: "Size", options: ["sm", "md"], default: "md", artboard: "button.html" },
+          { id: "size", type: "choice", label: "Size", options: ["md", "lg"], default: "lg", artboard: "chip.html" },
+          { id: "theme", type: "choice", label: "Theme", options: ["light", "dark"] },
+        ],
+      }),
+    );
+    const values = (file: string, stored = {}) => resolveArtboardTweakValues(shared, stored, file);
+    expect(values("button.html")).toEqual({ size: "md", theme: "light" });
+    expect(values("chip.html")).toEqual({ size: "lg", theme: "light" });
+    expect(values("button.html", { size: "sm", theme: "dark" })).toEqual({ size: "sm", theme: "dark" });
+    expect(values("chip.html", { size: "sm", theme: "dark" })).toEqual({ size: "lg", theme: "dark" });
+    expect(values("plain.html", { theme: "dark" }).theme).toBe("dark");
   });
 
   it("validates a value against its tweak type", () => {

@@ -1747,7 +1747,17 @@ function typeDefault(tweak: ManifestTweak): TweakValue {
 /** Value of every declared tweak: stored value, else declared default, else the type's default. Undeclared or invalid stored values are ignored. */
 export const resolveTweakValues = (manifest: Manifest, stored: TweakValues): TweakValues => resolveDeclaredTweakValues(manifest.tweaks, stored);
 
-/** `resolveTweakValues` for a list of declarations. */
+/**
+ * The values one artboard shows: every tweak of the page, where an id declared more than once takes this artboard's own
+ * declaration, else the page-level one. A stored value its declaration does not accept falls back to that declaration's default.
+ */
+export function resolveArtboardTweakValues(manifest: Manifest, stored: TweakValues, file: string): TweakValues {
+  const pageLevel = manifest.tweaks.filter((tweak) => tweak.artboard === undefined);
+  const own = manifest.tweaks.filter((tweak) => tweak.artboard === file);
+  return resolveDeclaredTweakValues([...manifest.tweaks, ...pageLevel, ...own], stored);
+}
+
+/** `resolveTweakValues` for a list of declarations; the last one wins when an id is declared twice. */
 export function resolveDeclaredTweakValues(tweaks: readonly ManifestTweak[], stored: Readonly<Record<string, unknown>>): TweakValues {
   const values: TweakValues = {};
   for (const tweak of tweaks) {

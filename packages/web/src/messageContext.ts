@@ -1,4 +1,4 @@
-import { resolveTweakValues, type Manifest, type MessageContext, type ThreadRendering, type TweakValue, type TweakValues } from "@redline/shared";
+import { resolveDeclaredTweakValues, type Manifest, type MessageContext, type ThreadRendering, type TweakValue, type TweakValues } from "@redline/shared";
 import { artboardLabel } from "./elementChips.js";
 import type { Box } from "./canvasGeometry.js";
 import type { CanvasView } from "./canvasView.js";
@@ -9,6 +9,7 @@ interface Input {
   viewport: { width: number; height: number };
   boxes: Map<string, Box>;
   manifest?: Manifest | null;
+  /** The page's stored values, by tweak id. */
   tweakValues?: TweakValues;
   /** Set in play mode: the artboard shown (and its rendering) is the only visible one. */
   play?: { file: string; rendering?: ThreadRendering };
@@ -30,8 +31,7 @@ export function messageContext({ view, viewport, boxes, manifest, tweakValues = 
   const visibleArtboards = play
     ? [{ file: play.file, ...(play.rendering && { rendering: play.rendering }) }]
     : [...boxes].filter(([, box]) => overlaps(box, view, viewport)).map(([file]) => ({ file }));
-  const values = manifest ? resolveTweakValues(manifest, tweakValues) : {};
-  const tweaks = (manifest?.tweaks ?? []).map((tweak) => ({ label: tweak.label, value: tweakValueText(values[tweak.id] ?? "", tweak.unit) }));
+  const tweaks = (manifest?.tweaks ?? []).map((tweak) => ({ label: tweak.label, value: tweakValueText(resolveDeclaredTweakValues([tweak], tweakValues)[tweak.id] ?? "", tweak.unit) }));
   return { visibleArtboards, tweaks };
 }
 

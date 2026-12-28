@@ -134,3 +134,52 @@ it("pins a comment in one cell: its pin stays in that cell after a reload, the c
   expect(await tab.locator("[data-tweak-grid]").count()).toBe(0);
   expect(await play.getByRole("complementary", { name: "Tweaks" }).count()).toBe(1);
 }, 60_000);
+
+it("draws two grids whose tweaks share an id with each artboard's own options, on the canvas and in the panel", async () => {
+  const project = (await (await server.post("/api/projects", { title: "Shared ids" })).json()) as { id: string };
+  const page = (await (
+    await server.post(`/api/projects/${project.id}/pages`, {
+      title: "Fields",
+      files: {
+        "field.html": BUTTON,
+        "chip.html": BUTTON,
+        "manifest.json": JSON.stringify({
+          artboards: [
+            { file: "field.html", x: 0, y: 0, width: 120, height: 50, matrix: { columns: "state" } },
+            { file: "chip.html", x: 0, y: 300, width: 120, height: 50, matrix: { columns: "state" } },
+          ],
+          tweaks: [
+            { id: "state", type: "choice", label: "État", options: ["default", "error", "disabled"], artboard: "field.html" },
+            { id: "size", type: "choice", label: "Taille", options: ["sm", "md"], default: "md", artboard: "field.html" },
+            { id: "state", type: "choice", label: "Statut", options: ["default", "hover", "focused", "disabled"], artboard: "chip.html" },
+            { id: "size", type: "choice", label: "Taille", options: ["md", "lg"], default: "lg", artboard: "chip.html" },
+          ],
+        }),
+      },
+    })
+  ).json()) as Page;
+
+  const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await tab.goto(`${server.url}/#/pages/${page.id}`);
+
+  const grid = (index: number) => tab.locator("[data-tweak-grid]").nth(index);
+  const shown = (index: number, name: string) => async () => {
+    const frames = await grid(index).locator("[data-grid-cell] iframe").all();
+    return Promise.all(frames.map((frame) => frame.contentFrame().locator("html").getAttribute(`data-tweak-${name}`)));
+  };
+  await grid(1).locator("[data-grid-cell] iframe").nth(3).waitFor();
+  expect(await grid(0).locator("[data-grid-column]").allTextContents()).toEqual(["default", "error", "disabled"]);
+  expect(await grid(1).locator("[data-grid-column]").allTextContents()).toEqual(["default", "hover", "focused", "disabled"]);
+  await expect.poll(shown(0, "state")).toEqual(["default", "error", "disabled"]);
+  await expect.poll(shown(1, "state")).toEqual(["default", "hover", "focused", "disabled"]);
+  expect(await tab.getByText("grille · état", { exact: true }).count()).toBe(1);
+  expect(await tab.getByText("grille · statut", { exact: true }).count()).toBe(1);
+
+  // each artboard starts from its own default, and a value the other one lacks leaves it on its default
+  await expect.poll(shown(0, "size")).toEqual(["md", "md", "md"]);
+  await expect.poll(shown(1, "size")).toEqual(["lg", "lg", "lg", "lg"]);
+  await tab.getByRole("button", { name: "Tweaks · 2" }).first().click();
+  await tab.getByRole("button", { name: "sm", exact: true }).click();
+  await expect.poll(shown(0, "size")).toEqual(["sm", "sm", "sm"]);
+  expect(await shown(1, "size")()).toEqual(["lg", "lg", "lg", "lg"]);
+}, 60_000);

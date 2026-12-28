@@ -9,6 +9,7 @@ Add a line under **Unreleased** with every change worth telling (a merged lot, a
 ### Fixed
 
 - Zoomed artboards can stay sharp in Synapse's browser: the page announces its zoom (`data-canvas-zoom` on `<html>`), so the browser draws it finer.
+- Tweaks with the same id on several artboards of a page (the `state` or `size` of each component of a design system) no longer mix: each tweak grid shows its own artboard's options and labels, each artboard starts from its own default, ignores a value it does not offer, and a value only a later artboard offers is saved.
 
 ## [0.8.0] - 2026-12-05
 
