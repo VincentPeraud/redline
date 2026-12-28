@@ -6,6 +6,10 @@ Add a line under **Unreleased** with every change worth telling (a merged lot, a
 
 ## [Unreleased]
 
+### Fixed
+
+- Zoomed artboards can stay sharp in Synapse's browser: the page announces its zoom (`data-canvas-zoom` on `<html>`), so the browser draws it finer.
+
 ## [0.8.0] - 2026-12-05
 
 ### Added

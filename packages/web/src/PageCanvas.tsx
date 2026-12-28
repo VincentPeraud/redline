@@ -1,3 +1,4 @@
+import { useAnnouncedZoom } from "./announcedZoom.js";
 import { useAltKey } from "./useAltKey.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -326,6 +327,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
   const openRequestsOn = (file: string) => threads.filter((thread) => thread.request && requestIsOpen(thread.request) && thread.artboard === file).length;
   const [renderingsMenuOpen, setRenderingsMenuOpen] = useState(false);
   const [view, setView] = useState<CanvasView>({ x: 0, y: 0, zoom: 1 });
+  useAnnouncedZoom(view.zoom);
   /** Frame request of the running glide, stopped as soon as the user pans or zooms. */
   const glide = useRef<number | null>(null);
   /** The latest "Tout voir", for the keyboard shortcut. */

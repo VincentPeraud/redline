@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useAnnouncedZoom } from "./announcedZoom.js";
 import { ReviewZoomBar, ZOOM_BAR_ROOM } from "./ReviewZoomBar.js";
 import { HOVER_FINISH, type ChangeReviewStep, type ReviewPin, type ReviewZoneTarget } from "@redline/shared";
 import { ArtboardIframe } from "./artboardCapability.js";
@@ -88,6 +89,7 @@ export function ReviewCanvas({ step, origin, stage, pins, phone, markersShown, f
   // The person's zoom: the frame keeps its size, the piece of canvas in it changes.
   const shown = canvasViewBox(crop, view);
   const shownScale = scale * (view?.zoom ?? 1);
+  useAnnouncedZoom(shownScale);
   const limits = zoomLimits(crop, pageBox, scale);
   applied.current = measured ? shownScale : 1;
   const toScreen = (point: Point): Point => ({ x: (point.x - shown.x) * shownScale, y: (point.y - shown.y) * shownScale });
