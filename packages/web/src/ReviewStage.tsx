@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { openedArtboard, openedMemberOf, stepIsCanvasOnly, stepIsChoice, stepIsGroup, variantLetter, variantRemoved, versionPreviewPath, type ChangeReview, type ChangeReviewMember, type ChangeReviewStep } from "@redline/shared";
+import { useAnnouncedZoom } from "./announcedZoom.js";
 import { ArtboardIframe, useArtboardOrigin } from "./artboardCapability.js";
 import { useFitHeight } from "./useFitHeight.js";
 import { PlayFrame } from "./PlayFrame.js";
@@ -107,6 +108,7 @@ export function ReviewStage({
   const fitted = presentation && reviewFit(presentation, size, zoom, held);
   if (fitted && size.width > 0 && held === undefined) scrollDecision.current = { key: decisionKey, scrolling: fitted.scroll !== null };
   const scale = fitted?.scale ?? 1;
+  useAnnouncedZoom(scale);
   const scrolling = fitted?.scroll ?? null;
   // A tall artboard opens on Claude's first frame, once per step: switching Avant / Après reloads the iframe but keeps the scroll position.
   const openedOn = useRef<string>();

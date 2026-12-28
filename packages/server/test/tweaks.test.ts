@@ -65,6 +65,21 @@ describe("tweaks over the server HTTP API", () => {
     expect((await server.post("/api/pages/nope/tweaks", { id: "accent", value: "#fff" })).status).toBe(404);
   });
 
+  it("accepts a value that fits any tweak declared with that id, and refuses one that fits none", async () => {
+    const manifest = {
+      artboards: [{ file: "field.html" }, { file: "chip.html" }],
+      tweaks: [
+        { id: "state", type: "choice", label: "Field state", options: ["default", "error"], artboard: "field.html" },
+        { id: "state", type: "choice", label: "Chip state", options: ["default", "hover"], artboard: "chip.html" },
+      ],
+    };
+    const files = { "field.html": HTML, "chip.html": HTML, "manifest.json": JSON.stringify(manifest) };
+    expect((await server.post(`/api/pages/${page.id}/versions`, { files, message: "Shared id", origin: "terminal" })).status).toBe(201);
+    expect((await setTweak("state", "hover")).status).toBe(201);
+    expect((await versions())[0]!.message).toBe("Tweak: Chip state = hover");
+    expect((await setTweak("state", "focused")).status).toBe(400);
+  });
+
   it("refuses a version whose tweaks file is not valid", async () => {
     const res = await server.post(`/api/pages/${page.id}/versions`, {
       files: { "home.html": HTML, "tweaks.json": "[1]" },

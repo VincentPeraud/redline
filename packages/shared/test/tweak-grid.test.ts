@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseManifest, tweakGrid, tweakGridLayout, type ManifestTweak } from "@redline/shared";
+import { cellText, parseManifest, tweakGrid, tweakGridLayout, tweaksOfArtboard, type ManifestTweak } from "@redline/shared";
 
 const tweaks: ManifestTweak[] = [
   { id: "state", type: "choice", label: "État", options: ["Default", "Hover", "Disabled"] },
@@ -10,7 +10,7 @@ const tweaks: ManifestTweak[] = [
 
 describe("tweak grid cells", () => {
   it("lists blocks, rows and columns in declared order, each cell carrying its combination", () => {
-    const grid = tweakGrid({ rows: "state", columns: "variant", blocks: "icon" }, tweaks);
+    const grid = tweakGrid({ rows: "state", columns: "variant", blocks: "icon" }, tweaks, "btn.html", "btn.html");
     expect(grid.blocks.map((b) => b.label)).toEqual(["Icône : non", "Icône : oui"]);
     expect(grid.columns.map((c) => c.label)).toEqual(["Contained", "Outlined"]);
     expect(grid.blocks[0]!.rows.map((r) => r.label)).toEqual(["Default", "Hover", "Disabled"]);
@@ -21,19 +21,53 @@ describe("tweak grid cells", () => {
   });
 
   it("gives every cell a distinct key", () => {
-    const grid = tweakGrid({ rows: "state", columns: "variant", blocks: "icon" }, tweaks);
+    const grid = tweakGrid({ rows: "state", columns: "variant", blocks: "icon" }, tweaks, "btn.html", "btn.html");
     const keys = grid.blocks.flatMap((b) => b.rows.flatMap((r) => r.cells.map((c) => c.key)));
     expect(keys).toHaveLength(12);
     expect(new Set(keys).size).toBe(12);
   });
 
   it("draws a single unlabelled row and block for a dimension that is not declared", () => {
-    const grid = tweakGrid({ columns: "variant" }, tweaks);
+    const grid = tweakGrid({ columns: "variant" }, tweaks, "btn.html", "btn.html");
     expect(grid.blocks).toHaveLength(1);
     expect(grid.blocks[0]!.label).toBeUndefined();
     expect(grid.blocks[0]!.rows).toHaveLength(1);
     expect(grid.blocks[0]!.rows[0]!.label).toBeUndefined();
     expect(grid.blocks[0]!.rows[0]!.cells.map((c) => c.values)).toEqual([{ variant: "Contained" }, { variant: "Outlined" }]);
+  });
+});
+
+describe("artboards whose tweaks share an id", () => {
+  const manifest = parseManifest(
+    JSON.stringify({
+      artboards: [
+        { file: "field.html", matrix: { columns: "state", rows: "icon" } },
+        { file: "chip.html", matrix: { columns: "state", rows: "icon" } },
+      ],
+      tweaks: [
+        { id: "state", type: "choice", label: "État", options: ["default", "error", "disabled"], artboard: "field.html" },
+        { id: "icon", type: "toggle", label: "Icône", artboard: "field.html" },
+        { id: "state", type: "choice", label: "État", options: ["default", "hover", "focused", "disabled"], artboard: "chip.html" },
+        { id: "icon", type: "toggle", label: "Pictogramme", artboard: "chip.html" },
+      ],
+    }),
+  );
+
+  it("draws each grid with the options of its own artboard's tweaks", () => {
+    const columns = (index: number) => {
+      const artboard = manifest.artboards[index]!;
+      const grid = tweakGrid(artboard.matrix!, manifest.tweaks, artboard.file, manifest.artboards[0]!.file);
+      expect(grid.blocks[0]!.rows[0]!.cells.map((c) => c.values.state)).toEqual(grid.columns.map((c) => c.label));
+      return grid.columns.map((c) => c.label);
+    };
+    expect(columns(0)).toEqual(["default", "error", "disabled"]);
+    expect(columns(1)).toEqual(["default", "hover", "focused", "disabled"]);
+  });
+
+  it("names a cell's toggle with the label of its own artboard", () => {
+    const text = (file: string) => cellText({ state: "default", icon: true }, tweaksOfArtboard(manifest.tweaks, file, "field.html"));
+    expect(text("field.html")).toBe("default · Icône : oui");
+    expect(text("chip.html")).toBe("default · Pictogramme : oui");
   });
 });
 
@@ -83,7 +117,7 @@ describe("tweak grid declarations in a manifest", () => {
 
 describe("tweak grid layout", () => {
   it("places labels and cells like the board: label column, header row, block titles, 6px between rows, 22px between blocks", () => {
-    const grid = tweakGrid({ rows: "state", columns: "variant", blocks: "icon" }, tweaks);
+    const grid = tweakGrid({ rows: "state", columns: "variant", blocks: "icon" }, tweaks, "btn.html", "btn.html");
     const layout = tweakGridLayout(grid, { width: 160, height: 50 });
     // 1px border + 24px padding + 96px label column + 2 columns of 160
     expect(layout.width).toBe(2 + 48 + 96 + 320);
@@ -106,7 +140,7 @@ describe("tweak grid layout", () => {
   });
 
   it("leaves out the label column, header row and block titles of dimensions that are not declared", () => {
-    const layout = tweakGridLayout(tweakGrid({ columns: "variant" }, tweaks), { width: 100, height: 40 });
+    const layout = tweakGridLayout(tweakGrid({ columns: "variant" }, tweaks, "btn.html", "btn.html"), { width: 100, height: 40 });
     expect(layout.rowLabels).toEqual([]);
     expect(layout.blockTitles).toEqual([]);
     expect(layout.width).toBe(2 + 48 + 200);

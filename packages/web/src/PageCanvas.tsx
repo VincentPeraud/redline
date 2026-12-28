@@ -1,3 +1,4 @@
+import { useAnnouncedZoom } from "./announcedZoom.js";
 import { useAltKey } from "./useAltKey.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -14,6 +15,7 @@ import {
   columnShifts,
   tweakGrid,
   tweakGridLayout,
+  tweaksOfArtboard,
   versionPreviewPath,
   type AgentInfo,
   type CommentMode,
@@ -70,7 +72,7 @@ import { ResponsiveFrame } from "./ResponsiveFrame.js";
 import { TweakGridFrame } from "./TweakGridFrame.js";
 import { RenderingChips, RenderingsMenu } from "./RenderingControls.js";
 import { MissingInstanceElementsContext, ReplayRequestContext, ReportMissingInstanceElementsContext, ReportUnavailableStatesContext, UnavailableStatesContext, type ReplayRequest } from "./InstanceThreads.js";
-import { PageTweaksContext } from "./RenderingChip.js";
+import { ArtboardTweaksContext } from "./RenderingChip.js";
 import { hiddenRenderingKeys, hiddenThreadCounts, setFormatShown, toggleRendering } from "./viewSettings.js";
 import { CommentsPanel, type Draft } from "./CommentsPanel.js";
 import { ConversationsPanel, type FocusedConversation } from "./ConversationsPanel.js";
@@ -326,6 +328,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
   const openRequestsOn = (file: string) => threads.filter((thread) => thread.request && requestIsOpen(thread.request) && thread.artboard === file).length;
   const [renderingsMenuOpen, setRenderingsMenuOpen] = useState(false);
   const [view, setView] = useState<CanvasView>({ x: 0, y: 0, zoom: 1 });
+  useAnnouncedZoom(view.zoom);
   /** Frame request of the running glide, stopped as soon as the user pans or zooms. */
   const glide = useRef<number | null>(null);
   /** The latest "Tout voir", for the keyboard shortcut. */
@@ -691,7 +694,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
   const layoutOf = (artboard: Manifest["artboards"][number]) =>
     artboard.responsive ? responsiveFrameLayout(artboard, renderingSlots(artboard.responsive), { measuredHeights: docHeights[artboard.file], hidden: hiddenOf(artboard) }) : null;
   const gridOf = (artboard: Manifest["artboards"][number]) =>
-    artboard.matrix ? tweakGridLayout(tweakGrid(artboard.matrix, manifest?.tweaks ?? []), artboard) : null;
+    artboard.matrix ? tweakGridLayout(tweakGrid(artboard.matrix, manifest?.tweaks ?? [], artboard.file, firstArtboard), artboard) : null;
   /** Height of a plain artboard on the canvas: its page's real height when it declares "fit", else the declared one. */
   const heightOf = (artboard: Manifest["artboards"][number]) => (artboard.fitHeight ? (pageHeights[artboard.file] ?? artboard.height) : artboard.height);
   /** Real height of a fixed plain artboard's page when it is taller than the artboard. */
@@ -790,7 +793,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
         file={playFile}
         renderingParam={renderingParam}
         artboardOrigin={artboardOrigin}
-        tweaks={tweaks.values}
+        tweaks={tweaks.valuesOf(playFile)}
         onTweak={tweaks.setValue}
         guidesVisible={guidesVisible}
         onToggleGuides={toggleGuides}
@@ -943,9 +946,9 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
   }
   fitAllRef.current = fitAll;
   fitViewRef.current = contentBounds && viewportSize.width > 0 ? fitView(contentBounds, viewportSize) : null;
-  const baseContext = messageContext({ view, viewport: viewportSize, boxes: artboardBoxes, manifest, tweakValues: tweaks.values });
+  const baseContext = messageContext({ view, viewport: viewportSize, boxes: artboardBoxes, manifest, tweakValues: tweaks.stored });
   const conversationContext = sandbox && sandboxTrial ? { ...baseContext, sandbox: { artboard: sandbox.file, trial: sandboxTrial } } : baseContext;
-  const artboardTweaks = (file: string) => (manifest?.tweaks ?? []).filter((tweak) => (tweak.artboard ? tweak.artboard === file : file === firstArtboard));
+  const artboardTweaks = (file: string) => tweaksOfArtboard(manifest?.tweaks ?? [], file, firstArtboard);
 
   const canvasMarks = chips.flatMap((chip, index) => (chip.kind === "canvas-element" ? [{ number: index + 1, elementId: chip.elementId }] : []));
 
@@ -1141,7 +1144,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
                     )}
                     {grid && artboard.matrix && (
                       <span className={styles.gridBadge}>
-                        grille · {[artboard.matrix.rows, artboard.matrix.columns, artboard.matrix.blocks].flatMap((id) => (manifest?.tweaks.find((t) => t.id === id)?.label.toLowerCase() ?? [])).join(" × ")}
+                        grille · {[artboard.matrix.rows, artboard.matrix.columns, artboard.matrix.blocks].flatMap((id) => (artboardTweaks(artboard.file).find((t) => t.id === id)?.label.toLowerCase() ?? [])).join(" × ")}
                       </span>
                     )}
                     {!previewing && wholeArtboardThreads(artboard.file).length > 0 && (
@@ -1283,7 +1286,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
                       picking={picking && preview?.file !== artboard.file}
                       selecting={selecting && preview?.file !== artboard.file}
                       marksOf={(key) => marksFor(chips, artboard.file, key)}
-                      tweaks={tweaks.values}
+                      tweaks={tweaks.valuesOf(artboard.file)}
                       onPick={(rendering, pick) => {
                         const where = { format: rendering.format, width: rendering.width };
                         if (selecting) return pickElement(pick, artboard.file, where);
@@ -1307,7 +1310,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
                       picking={picking && preview?.file !== artboard.file}
                       selecting={selecting && preview?.file !== artboard.file}
                       marksOf={(cell) => marksFor(chips, artboard.file, undefined, cell)}
-                      tweaks={tweaks.values}
+                      tweaks={tweaks.valuesOf(artboard.file)}
                       onPick={(pick, cell) => {
                         if (selecting) return pickElement(pick, artboard.file, undefined, cell);
                         setDraft({ ...pick, artboard: artboard.file, cell });
@@ -1328,7 +1331,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
                     picking={picking && preview?.file !== artboard.file}
                     selecting={selecting && preview?.file !== artboard.file}
                     marks={marksFor(chips, artboard.file)}
-                    tweaks={tweaks.values}
+                    tweaks={tweaks.valuesOf(artboard.file)}
                     onPick={(pick) => {
                       if (selecting) return pickElement(pick, artboard.file);
                       setDraft({ ...pick, artboard: artboard.file });
@@ -1356,7 +1359,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
                           </button>
                         </Tooltip>
                       </div>
-                      <TweaksPanel tweaks={artboardTweaks(artboard.file)} values={tweaks.values} onChange={tweaks.setValue} previews={{ pageId, artboardOrigin, artboard }} />
+                      <TweaksPanel tweaks={artboardTweaks(artboard.file)} values={tweaks.valuesOf(artboard.file)} onChange={tweaks.setValue} previews={{ pageId, artboardOrigin, artboard }} />
                       <div className={styles.popoverHint}>
                         Le choix fait partie du design : il est enregistré avec l'artefact et s'applique ici comme en mode play.
                       </div>
@@ -1539,7 +1542,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
               <TocList items={tocItems} currentFile={currentTocFile} placeholder={`Filtrer les ${tocItems.length} artboards…`} onSelect={centerOnArtboard} />
             </div>
           ) : (
-            <PageTweaksContext.Provider value={manifest?.tweaks ?? []}>
+            <ArtboardTweaksContext.Provider value={artboardTweaks}>
               {hasCommentMode && commentModeToggle("panel")}
               <CommentsPanel
                 pageId={pageId}
@@ -1573,7 +1576,7 @@ export function PageCanvas({ pageId, pageTitle, project, projectId, designSystem
                   setSheetOpen(false);
                 }}
               />
-            </PageTweaksContext.Provider>
+            </ArtboardTweaksContext.Provider>
           )}
         </aside>
         )}

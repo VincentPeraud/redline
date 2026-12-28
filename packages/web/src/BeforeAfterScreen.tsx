@@ -1,3 +1,4 @@
+import { useAnnouncedZoom } from "./announcedZoom.js";
 import { useArtboardOrigin } from "./artboardCapability.js";
 import { ArtboardIframe } from "./artboardCapability.js";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -67,6 +68,7 @@ function Panel({ label, hint, side, artboardOrigin, markersVisible, reloadKey }:
   const height = Math.max(documentHeight, 1);
   const fit = available === null ? 1 : Math.min(1, (available.width - 2 * PANEL_PADDING) / side.width, (available.height - 2 * PANEL_PADDING) / height);
   const zoom = chosen ?? fit;
+  useAnnouncedZoom(zoom);
 
   const sendMarkers = useCallback(() => {
     frame.current?.contentWindow?.postMessage({ type: "redline:set-compare-markers", visible: markersVisible, markers: side.markers }, "*");

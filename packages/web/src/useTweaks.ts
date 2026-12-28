@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   TWEAKS_PATH,
   parseTweaks,
-  resolveTweakValues,
+  resolveArtboardTweakValues,
   type Manifest,
   type SetTweakRequest,
   type TweakValue,
@@ -10,10 +10,12 @@ import {
 } from "@redline/shared";
 
 const COMMIT_DELAY_MS = 300;
+const NO_VALUES: TweakValues = {};
 
 /**
  * Tweak values of a page. A change applies at once (local state, pushed to the artboards) and is saved to the
- * server after a short pause, which records one version with origin "tweak".
+ * server after a short pause, which records one version with origin "tweak". `stored` is what the page saved, by tweak id;
+ * `valuesOf` is what an artboard shows, following its own declarations.
  */
 export function useTweaks(pageId: string, manifest: Manifest | null, files: Record<string, string>, onSaved: () => void) {
   const [stored, setStored] = useState<TweakValues>({});
@@ -42,7 +44,9 @@ export function useTweaks(pageId: string, manifest: Manifest | null, files: Reco
     return () => pending.forEach(clearTimeout);
   }, []);
 
-  const values = useMemo(() => (manifest ? resolveTweakValues(manifest, stored) : {}), [manifest, stored]);
+  // Built once per change, so an artboard keeps the same object between renders.
+  const byArtboard = useMemo(() => new Map((manifest?.artboards ?? []).map(({ file }) => [file, resolveArtboardTweakValues(manifest!, stored, file)])), [manifest, stored]);
+  const valuesOf = useCallback((file: string): TweakValues => byArtboard.get(file) ?? NO_VALUES, [byArtboard]);
 
   const setValue = useCallback(
     (id: string, value: TweakValue) => {
@@ -68,5 +72,5 @@ export function useTweaks(pageId: string, manifest: Manifest | null, files: Reco
     [pageId, onSaved],
   );
 
-  return { values, setValue };
+  return { stored, valuesOf, setValue };
 }

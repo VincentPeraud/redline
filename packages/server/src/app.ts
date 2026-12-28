@@ -807,7 +807,9 @@ export async function buildMainApp(
     if (!page) return reply.code(404).send({ error: "page not found" });
     const { id, value } = req.body ?? ({} as Partial<SetTweakRequest>);
     const manifestText = store.readPageFile(page.id, MANIFEST_PATH)?.toString("utf8");
-    const tweak = manifestText === undefined ? undefined : parseManifest(manifestText).tweaks.find((t) => t.id === id);
+    // Several artboards may declare a tweak with this id, each with its own options: the value has to fit one of them.
+    const declared = manifestText === undefined ? [] : parseManifest(manifestText).tweaks.filter((t) => t.id === id);
+    const tweak = declared.find((t) => tweakValueError(t, value) === null) ?? declared[0];
     if (!tweak) return reply.code(400).send({ error: "unknown tweak" });
     const invalid = tweakValueError(tweak, value);
     if (invalid) return reply.code(400).send({ error: invalid });
